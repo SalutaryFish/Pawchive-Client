@@ -8,6 +8,10 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Account login and logout now keep the in-memory session consistent when the
+  saved session cannot be written or removed, preventing an old account from
+  returning after a failed logout.
+
 - Updated the JSON parser to address denial-of-service and raw-value validation
   advisories when processing untrusted responses.
 

@@ -144,25 +144,33 @@ impl AccountService {
             ));
         }
         let account = AccountSession { username, session };
-        self.state.set_account(Some(account.clone()));
-        if remember.unwrap_or(false) {
-            save_account(&self.state, &account)?;
+        let persisted = if remember.unwrap_or(false) {
+            save_account(&self.state, &account)
         } else {
             let path = account_file(&self.state);
             if path.exists() {
-                let _ = std::fs::remove_file(path);
+                std::fs::remove_file(path).map_err(AppError::from)
+            } else {
+                Ok(())
             }
+        };
+        if let Err(error) = persisted {
+            self.state
+                .api
+                .set_session(previous.as_ref().map(|entry| entry.session.clone()));
+            return Err(error);
         }
+        self.state.set_account(Some(account));
         Ok(self.state.account_state())
     }
 
     pub(crate) fn logout(&self) -> AppResult<AccountState> {
-        self.state.api.set_session(None);
-        self.state.set_account(None);
         let path = account_file(&self.state);
         if path.exists() {
             std::fs::remove_file(path)?;
         }
+        self.state.api.set_session(None);
+        self.state.set_account(None);
         Ok(AccountState::default())
     }
 
@@ -197,6 +205,37 @@ impl AccountService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::infra::local_http::LocalMediaServer;
+    use crate::infra::pawchive_api::ApiClient;
+    use crate::infra::sqlite::Db;
+    use crate::shared::config::{NetworkSettings, PawchiveConfig};
+    use crate::shared::models::AppSettings;
+    use std::sync::{Mutex, RwLock};
+
+    fn test_state(data_dir: std::path::PathBuf) -> AppState {
+        let cfg = PawchiveConfig::default();
+        AppState {
+            db: Arc::new(Db::open_in_memory().unwrap()),
+            api: ApiClient::new(cfg.clone(), NetworkSettings::default()).unwrap(),
+            cfg,
+            settings: Arc::new(RwLock::new(AppSettings::default())),
+            cancellations: Arc::new(Mutex::new(Default::default())),
+            downloads: Arc::new(Mutex::new(Default::default())),
+            download_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            http: reqwest::Client::new(),
+            mega: crate::infra::providers::mega::MegaResolver::new(reqwest::Client::new()),
+            proton: Arc::new(crate::infra::providers::proton::ProtonResolver::new()),
+            passwords: Arc::new(crate::infra::provider_passwords::ProviderPasswords::in_memory()),
+            remote: Arc::new(crate::infra::providers::remote::RemoteResolver::new(
+                reqwest::Client::new(),
+            )),
+            app_data_dir: data_dir.clone(),
+            default_download_dir: data_dir,
+            media_server: LocalMediaServer::test_instance(),
+            post_media_cache: Arc::new(Default::default()),
+            account: Arc::new(RwLock::new(None)),
+        }
+    }
 
     #[test]
     fn extracts_the_session_cookie_from_a_cookie_header() {
@@ -206,5 +245,23 @@ mod tests {
         );
         assert_eq!(session_cookie("other=1"), None);
         assert_eq!(session_cookie("session="), None);
+    }
+
+    #[test]
+    fn failed_logout_removal_keeps_the_account_active() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = test_state(directory.path().to_path_buf());
+        state.set_account(Some(AccountSession {
+            username: "ada".into(),
+            session: "secret".into(),
+        }));
+        // A directory at the session path deterministically makes remove_file
+        // fail without changing permissions on the test's parent directory.
+        std::fs::create_dir(account_file(&state)).unwrap();
+
+        let result = AccountService::new(state.clone()).logout();
+
+        assert!(result.is_err());
+        assert!(state.account_state().logged_in);
     }
 }
