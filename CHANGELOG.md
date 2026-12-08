@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Fixed
+
+- Updated the JSON parser to address denial-of-service and raw-value validation
+  advisories when processing untrusted responses.
+
 ### Performance
 
 - Resolved post attachments are reused after starting playback from a card, so
