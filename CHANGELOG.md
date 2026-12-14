@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep cache cleanup from removing a newly registered playback or transcode
+  file.
 - Restore keyboard focus to the opener after closing a dialog with an auto-
   focused field.
 - Let keyboard users activate playlist controls without opening the playlist.

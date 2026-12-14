@@ -727,7 +727,7 @@ pub async fn get_cached_media_url(
     url: String,
 ) -> AppResult<Option<String>> {
     let st = st(&state);
-    crate::infra::media_cache::cached_url(&st, &url)
+    crate::infra::media_cache::cached_url(&st, &url).await
 }
 
 #[tauri::command]

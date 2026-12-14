@@ -407,8 +407,8 @@ pub async fn transcode_media(
         )
     })?;
     let output = output_path(state, url.as_str());
-    if output.is_file() {
-        return Ok(state.media_server.url_for(&output));
+    if let Some(hit) = crate::infra::media_cache::register_hit(&state.media_server, &output).await {
+        return Ok(hit);
     }
 
     let cache_dir = crate::infra::media_cache::cache_dir(state);
@@ -654,6 +654,7 @@ pub async fn transcode_media(
                 "transcoded file exceeds the media cache limit".into()
             }));
         }
+        let guard = crate::infra::media_cache::CACHE_FILES.lock().await;
         if let Err(error) = tokio::fs::rename(&temp_output, &output).await {
             // A concurrent request may have completed the same output first.
             if output.is_file() {
@@ -665,13 +666,15 @@ pub async fn transcode_media(
                 )));
             }
         }
+        let published = state.media_server.url_for(&output);
+        drop(guard);
         crate::infra::media_cache::prune_cache(
             &cache_dir,
             max_bytes,
-            Some(&state.media_server),
+            &state.media_server,
         )
         .await;
-        Ok(state.media_server.url_for(&output))
+        Ok(published)
     }
     .await;
 

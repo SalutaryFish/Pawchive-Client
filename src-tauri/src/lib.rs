@@ -168,7 +168,12 @@ pub fn run() {
             let cleanup_state = app.state::<AppState>().inner().clone();
             tauri::async_runtime::spawn(async move {
                 crate::infra::media_cache::cleanup_stale(&cache_dir).await;
-                crate::infra::media_cache::prune_cache(&cache_dir, cache_max_bytes, None).await;
+                crate::infra::media_cache::prune_cache(
+                    &cache_dir,
+                    cache_max_bytes,
+                    &cleanup_state.media_server,
+                )
+                .await;
                 // A crash mid-download leaves a truncated file under the real
                 // name. Remove it so skip-existing does not treat it as an
                 // already downloaded file.

@@ -93,12 +93,32 @@ fn remote_cache_path(
     Ok(cache_dir(state).join(format!("{hash}.{extension}")))
 }
 
+// Only serialize filesystem publication, token registration and eviction.
+// Network transfers, directory scans and the encoder run outside this lock.
+pub(super) static CACHE_FILES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub(super) async fn register_hit(
+    server: &crate::infra::local_http::LocalMediaServer,
+    path: &Path,
+) -> Option<String> {
+    let _guard = CACHE_FILES.lock().await;
+    usable_cache_file(path).then(|| server.url_for(path))
+}
+
+async fn remove_unregistered(
+    server: &crate::infra::local_http::LocalMediaServer,
+    path: &Path,
+) -> bool {
+    let _guard = CACHE_FILES.lock().await;
+    !server.is_registered_path(path) && tokio::fs::remove_file(path).await.is_ok()
+}
+
 fn usable_cache_file(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
 }
 
-pub fn cached_url(state: &AppState, raw: &str) -> AppResult<Option<String>> {
+pub async fn cached_url(state: &AppState, raw: &str) -> AppResult<Option<String>> {
     // MEGA and Proton Drive files are decrypted while streaming and never
     // stored in the plain media cache. The player uses their range servers.
     match crate::infra::providers::resolution_kind(raw) {
@@ -116,24 +136,21 @@ pub fn cached_url(state: &AppState, raw: &str) -> AppResult<Option<String>> {
         if let Ok(entries) = std::fs::read_dir(cache_dir(state)) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if usable_cache_file(&path)
-                    && path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| name.starts_with(&prefix))
+                if path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with(&prefix))
                 {
-                    return Ok(Some(state.media_server.url_for(&path)));
+                    if let Some(url) = register_hit(&state.media_server, &path).await {
+                        return Ok(Some(url));
+                    }
                 }
             }
         }
         return Ok(None);
     }
     let path = cache_path(state, raw)?;
-    if usable_cache_file(&path) {
-        Ok(Some(state.media_server.url_for(&path)))
-    } else {
-        Ok(None)
-    }
+    Ok(register_hit(&state.media_server, &path).await)
 }
 
 pub async fn cache_media(
@@ -171,8 +188,8 @@ pub async fn cache_media(
     } else {
         cache_path(state, raw)?
     };
-    if usable_cache_file(&final_path) {
-        return Ok(state.media_server.url_for(&final_path));
+    if let Some(hit) = register_hit(&state.media_server, &final_path).await {
+        return Ok(hit);
     }
 
     let dir = cache_dir(state);
@@ -306,13 +323,16 @@ pub async fn cache_media(
         return Ok(url);
     }
 
+    let guard = CACHE_FILES.lock().await;
     if let Err(error) = tokio::fs::rename(&temp_path, &final_path).await {
         let _ = tokio::fs::remove_file(&temp_path).await;
         return Err(AppError::Io(format!(
             "could not finish media cache: {error}"
         )));
     }
-    prune_cache(&dir, max_bytes, Some(&state.media_server)).await;
+    let published = state.media_server.url_for(&final_path);
+    drop(guard);
+    prune_cache(&dir, max_bytes, &state.media_server).await;
     let _ = app.emit(
         "media-cache://progress",
         MediaCacheProgress {
@@ -322,7 +342,7 @@ pub async fn cache_media(
             total: Some(downloaded),
         },
     );
-    Ok(state.media_server.url_for(&final_path))
+    Ok(published)
 }
 
 pub async fn clear(state: &AppState) -> AppResult<u64> {
@@ -348,10 +368,7 @@ pub async fn clear(state: &AppState) -> AppResult<u64> {
             .is_some_and(|name| {
                 name.starts_with(".part-") || name.starts_with(".transcode-source-")
             });
-        if temporary || state.media_server.is_registered_path(&path) {
-            continue;
-        }
-        if tokio::fs::remove_file(&path).await.is_ok() {
+        if !temporary && remove_unregistered(&state.media_server, &path).await {
             removed += 1;
         }
     }
@@ -361,7 +378,7 @@ pub async fn clear(state: &AppState) -> AppResult<u64> {
 pub(crate) async fn prune_cache(
     dir: &Path,
     max_bytes: u64,
-    media_server: Option<&crate::infra::local_http::LocalMediaServer>,
+    media_server: &crate::infra::local_http::LocalMediaServer,
 ) {
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
         return;
@@ -393,7 +410,7 @@ pub(crate) async fn prune_cache(
         {
             continue;
         }
-        if media_server.is_some_and(|server| server.is_registered_path(&path)) {
+        if media_server.is_registered_path(&path) {
             continue;
         }
         let length = metadata.len();
@@ -409,7 +426,7 @@ pub(crate) async fn prune_cache(
         if total <= max_bytes {
             break;
         }
-        if tokio::fs::remove_file(&path).await.is_ok() {
+        if remove_unregistered(media_server, &path).await {
             total = total.saturating_sub(length);
         }
     }
@@ -453,6 +470,24 @@ mod tests {
         assert!(!usable_cache_file(file.path()));
         std::fs::write(file.path(), b"media").unwrap();
         assert!(usable_cache_file(file.path()));
+    }
+
+    #[tokio::test]
+    async fn protects_cache_hits_during_eviction() {
+        let server = crate::infra::local_http::LocalMediaServer::start().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("active.mp4");
+        let other = dir.path().join("old.mp4");
+        std::fs::write(&path, b"active").unwrap();
+        std::fs::write(&other, b"old").unwrap();
+        let url = register_hit(&server, &path).await.unwrap();
+        assert!(!remove_unregistered(&server, &path).await);
+        prune_cache(dir.path(), 0, &server).await;
+        assert_eq!(
+            reqwest::get(url).await.unwrap().bytes().await.unwrap(),
+            &b"active"[..]
+        );
+        assert!(register_hit(&server, &other).await.is_none());
     }
 
     #[test]
