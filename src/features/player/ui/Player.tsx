@@ -1,3 +1,4 @@
+import { useMediaLease } from "../../../shared/lib/useMediaLease";
 import { Music2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { currentWindow } from "../../../shared/lib/window";
@@ -92,6 +93,7 @@ export function Player() {
   // Never pass the outgoing URL to the new item's playback effect.
   const itemId = item?.id;
   const source = resolved && resolved.id === itemId ? resolved.url : null;
+  useMediaLease(source);
   const setSource = useCallback((url: string | null) => {
     setResolved(itemId && url ? { id: itemId, url } : null);
   }, [itemId]);

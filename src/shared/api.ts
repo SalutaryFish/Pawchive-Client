@@ -393,6 +393,7 @@ export const api = {
     call<string | null>("get_cached_media_url", { url }),
   cacheMedia: (url: string, requestId?: string) =>
     call<string>("cache_media", { url, requestId }),
+  setActiveMedia: (urls: string[]) => call<void>("set_active_media", { urls }),
   clearMediaCache: () => call<number>("clear_media_cache"),
   canTranscode: () => call<boolean>("can_transcode"),
   transcodeMedia: (url: string, requestId?: string) =>

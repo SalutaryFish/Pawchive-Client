@@ -1,8 +1,9 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../shared/api";
 import type { Attachment } from "../../../shared/types";
 import {
+  cachedImagePrefetched,
   clearImagePrefetchCache,
   markCachedImagePrefetched,
   markImagePrefetched,
@@ -23,6 +24,10 @@ const image: Attachment = {
 };
 
 describe("image viewer source", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "setActiveMedia").mockResolvedValue(undefined);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     clearImagePrefetchCache();
@@ -65,7 +70,7 @@ describe("image viewer source", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("opens a media-cache prefetched image at the cached URL", () => {
+  it("opens a media-cache prefetched image at the cached URL", async () => {
     const cached = "http://127.0.0.1:1/media/cached.jpg";
     markCachedImagePrefetched(image.url, cached);
     const cacheMedia = vi.spyOn(api, "cacheMedia");
@@ -75,9 +80,27 @@ describe("image viewer source", () => {
     );
 
     expect(result.current.displaySrc).toBe(cached);
+    await waitFor(() => expect(api.setActiveMedia).toHaveBeenCalledWith([cached]));
     expect(result.current.progress).toBeNull();
     expect(cacheMedia).not.toHaveBeenCalled();
     cacheMedia.mockRestore();
+  });
+
+  it("does not reuse an expired or released image link", () => {
+    const cached = "http://127.0.0.1:1/media/prefetch";
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      markCachedImagePrefetched(image.url, cached);
+      clock.mockReturnValue(32000);
+      expect(cachedImagePrefetched(image.url)).toBeNull();
+      markCachedImagePrefetched(image.url, cached);
+      const view = renderHook(() => useImageViewerSource({ image, cacheMedia: true }));
+      expect(view.result.current.displaySrc).toBe(cached);
+      view.unmount();
+      expect(cachedImagePrefetched(image.url)).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("reuses an in-flight media-cache prefetch", async () => {

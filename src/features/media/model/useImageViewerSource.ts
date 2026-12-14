@@ -1,3 +1,4 @@
+import { useMediaLease } from "../../../shared/lib/useMediaLease";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Attachment } from "../../../shared/types";
@@ -9,6 +10,7 @@ import {
 } from "../../player/model/queue";
 import {
   cachedImagePrefetched,
+  forgetCachedImage,
   isImagePrefetched,
   pendingCachedImagePrefetch,
 } from "./imagePrefetch";
@@ -26,12 +28,19 @@ export function useImageViewerSource({
   cacheMedia: boolean;
 }) {
   const [displaySrc, setDisplaySrc] = useState<string | null>(null);
+  useMediaLease(displaySrc);
   const [progress, setProgress] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const triedDirect = useRef(false);
   const imageUrl = image?.url;
   const thumbnailUrl = image?.thumbnailUrl;
   const localPath = image?.localPath;
+
+  useEffect(() => {
+    if (imageUrl && displaySrc) {
+      return () => forgetCachedImage(imageUrl, displaySrc);
+    }
+  }, [imageUrl, displaySrc]);
 
   useEffect(() => {
     triedDirect.current = false;

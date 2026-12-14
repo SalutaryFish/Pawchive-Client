@@ -105,12 +105,21 @@ pub(super) async fn register_hit(
     usable_cache_file(path).then(|| server.url_for(path))
 }
 
-async fn remove_unregistered(
+async fn remove_idle(
     server: &crate::infra::local_http::LocalMediaServer,
     path: &Path,
-) -> bool {
+) -> AppResult<bool> {
     let _guard = CACHE_FILES.lock().await;
-    !server.is_registered_path(path) && tokio::fs::remove_file(path).await.is_ok()
+    if !server.retire_idle_file(path) {
+        return Ok(false);
+    }
+    match tokio::fs::remove_file(path).await {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(AppError::Io(format!(
+            "could not remove cached media: {error}"
+        ))),
+    }
 }
 
 fn usable_cache_file(path: &Path) -> bool {
@@ -346,9 +355,15 @@ pub async fn cache_media(
 }
 
 pub async fn clear(state: &AppState) -> AppResult<u64> {
-    let dir = cache_dir(state);
+    clear_dir(&cache_dir(state), &state.media_server).await
+}
+
+async fn clear_dir(
+    dir: &Path,
+    server: &crate::infra::local_http::LocalMediaServer,
+) -> AppResult<u64> {
     let mut removed = 0u64;
-    let mut entries = match tokio::fs::read_dir(&dir).await {
+    let mut entries = match tokio::fs::read_dir(dir).await {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
         Err(error) => return Err(AppError::Io(format!("could not read media cache: {error}"))),
@@ -368,7 +383,7 @@ pub async fn clear(state: &AppState) -> AppResult<u64> {
             .is_some_and(|name| {
                 name.starts_with(".part-") || name.starts_with(".transcode-source-")
             });
-        if !temporary && remove_unregistered(&state.media_server, &path).await {
+        if !temporary && remove_idle(server, &path).await? {
             removed += 1;
         }
     }
@@ -410,9 +425,6 @@ pub(crate) async fn prune_cache(
         {
             continue;
         }
-        if media_server.is_registered_path(&path) {
-            continue;
-        }
         let length = metadata.len();
         total = total.saturating_add(length);
         files.push((
@@ -426,7 +438,7 @@ pub(crate) async fn prune_cache(
         if total <= max_bytes {
             break;
         }
-        if remove_unregistered(media_server, &path).await {
+        if remove_idle(media_server, &path).await.unwrap_or(false) {
             total = total.saturating_sub(length);
         }
     }
@@ -481,13 +493,58 @@ mod tests {
         std::fs::write(&path, b"active").unwrap();
         std::fs::write(&other, b"old").unwrap();
         let url = register_hit(&server, &path).await.unwrap();
-        assert!(!remove_unregistered(&server, &path).await);
+        assert!(!remove_idle(&server, &path).await.unwrap());
         prune_cache(dir.path(), 0, &server).await;
         assert_eq!(
             reqwest::get(url).await.unwrap().bytes().await.unwrap(),
             &b"active"[..]
         );
         assert!(register_hit(&server, &other).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn counts_protected_bytes_toward_the_limit() {
+        let server = crate::infra::local_http::LocalMediaServer::start().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let active = dir.path().join("playing.mp4");
+        let old = dir.path().join("old.mp4");
+        std::fs::write(&active, b"active").unwrap();
+        std::fs::write(&old, b"old").unwrap();
+        register_hit(&server, &active).await.unwrap();
+        prune_cache(dir.path(), 6, &server).await;
+        assert!(active.exists());
+        assert!(!old.exists());
+    }
+
+    #[tokio::test]
+    async fn clear_retires_all_idle_aliases_but_keeps_active_and_partial_files() {
+        let server = crate::infra::local_http::LocalMediaServer::start().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.mp4");
+        let part = dir.path().join(".part-writing");
+        let source = dir.path().join(".transcode-source-working");
+        for file in [&path, &part, &source] {
+            std::fs::write(file, b"media").unwrap();
+        }
+        let first = register_hit(&server, &path).await.unwrap();
+        let second = register_hit(&server, &path).await.unwrap();
+        server
+            .set_active_media(&[first.clone(), second.clone()])
+            .unwrap();
+        server
+            .set_active_media(std::slice::from_ref(&second))
+            .unwrap();
+        assert_eq!(clear_dir(dir.path(), &server).await.unwrap(), 0);
+        assert_eq!(
+            reqwest::get(&second).await.unwrap().bytes().await.unwrap(),
+            &b"media"[..]
+        );
+        server.set_active_media(&[]).unwrap();
+        assert_eq!(clear_dir(dir.path(), &server).await.unwrap(), 1);
+        assert!(part.exists() && source.exists() && !path.exists());
+        for url in [first, second] {
+            assert_eq!(reqwest::get(url).await.unwrap().status(), 404);
+        }
     }
 
     #[test]

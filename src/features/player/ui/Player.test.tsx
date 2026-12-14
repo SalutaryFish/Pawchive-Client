@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("../../../shared/api", () => ({
   api: {
     validateMedia: vi.fn(),
+    setActiveMedia: vi.fn().mockResolvedValue(undefined),
     getProgress: vi.fn(),
     saveProgress: vi.fn(),
     transcodeMedia: vi.fn(),
@@ -89,6 +90,18 @@ describe("player", () => {
     });
     vi.mocked(api.saveProgress).mockResolvedValue(undefined);
     vi.mocked(api.transcodeMedia).mockReset();
+  });
+
+  it("keeps the current loopback file leased while paused and releases it on close", async () => {
+    const url = "http://127.0.0.1:1/media/leased";
+    vi.mocked(api.localMediaUrl).mockResolvedValueOnce(url);
+    usePlayerStore.setState({ queue: [localItem], currentId: localItem.id });
+    const view = render(<Player />);
+    await waitFor(() => expect(api.setActiveMedia).toHaveBeenCalledWith([url]));
+    act(() => usePlayerStore.getState().setPlaying(false));
+    expect(api.setActiveMedia).toHaveBeenLastCalledWith([url]);
+    view.unmount();
+    await waitFor(() => expect(api.setActiveMedia).toHaveBeenLastCalledWith([]));
   });
 
   it("saves progress before navigating to another page", async () => {

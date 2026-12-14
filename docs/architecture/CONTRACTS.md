@@ -3,7 +3,7 @@
 Phase 0 of the rebuild freezes these contracts. They must not change while code
 moves between modules.
 
-## Tauri commands (72)
+## Tauri commands (73)
 
 Settings/system: `get_settings`, `save_settings`, `get_config`,
 `check_for_update`, `open_external`, `set_status_bar_hidden`,
@@ -36,9 +36,16 @@ Playback/progress: `save_progress`, `get_progress`.
 
 Media: `validate_media`, `resolve_media`, `get_media_size`,
 `get_image_dimensions`, `get_cached_media_url`, `cache_media`,
-`clear_media_cache`, `can_transcode`, `transcode_media`, `local_media_url`,
+`clear_media_cache`, `set_active_media`, `can_transcode`, `transcode_media`, `local_media_url`,
 `read_subtitle`, `set_provider_password`, `forget_provider_password`,
 `unlock_provider_link`.
+
+`set_active_media` accepts a snapshot of the mounted player and image viewer
+loopback `urls`. Pausing retains a lease. Closing or replacing the source
+releases it. The server protects live HTTP file reads independently and
+reserves new URLs for up to 30 seconds while the views mount. Automatic
+pruning counts these bytes toward the limit and skips protected files.
+Clear and the next pruning pass can reclaim released files.
 
 `resolve_media` accepts an optional `refresh` boolean. When true it bypasses
 the short-lived provider metadata cache for that request. The player uses it

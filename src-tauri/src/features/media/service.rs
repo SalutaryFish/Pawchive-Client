@@ -48,6 +48,13 @@ impl MediaService {
         Self { state }
     }
 
+    pub(crate) fn set_active_media(&self, urls: &[String]) -> AppResult<()> {
+        if urls.len() > 8 {
+            return Err(AppError::Validation("too many active media views".into()));
+        }
+        self.state.media_server.set_active_media(urls)
+    }
+
     /// Turn a provider link into a loopback URL the webview can play.
     pub(crate) async fn resolve(&self, url: &str) -> AppResult<ResolvedMediaInfo> {
         self.resolve_inner(url, false).await

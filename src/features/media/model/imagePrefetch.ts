@@ -1,6 +1,8 @@
 const PREFETCH_LIMIT = 256;
 const prefetchedImages = new Set<string>();
-const cachedImages = new Map<string, string>();
+// Resolve older prefetches through cacheMedia again before the backend's
+// 30-second handoff window closes. A disk hit mints a fresh URL.
+const cachedImages = new Map<string, { localUrl: string; created: number }>();
 const pendingCachedImages = new Map<string, Promise<string>>();
 
 function trim<T>(values: {
@@ -35,12 +37,21 @@ export function markCachedImagePrefetched(
   url: string,
   localUrl: string,
 ): void {
-  cachedImages.set(url, localUrl);
+  cachedImages.set(url, { localUrl, created: Date.now() });
   trim(cachedImages);
 }
 
 export function cachedImagePrefetched(url: string): string | null {
-  return cachedImages.get(url) ?? null;
+  const cached = cachedImages.get(url);
+  if (!cached) return null;
+  const age = Date.now() - cached.created;
+  if (age >= 0 && age < 20_000) return cached.localUrl;
+  cachedImages.delete(url);
+  return null;
+}
+
+export function forgetCachedImage(url: string, localUrl: string): void {
+  if (cachedImages.get(url)?.localUrl === localUrl) cachedImages.delete(url);
 }
 
 export function pendingCachedImagePrefetch(
@@ -57,13 +68,12 @@ export function trackCachedImagePrefetch(
   url: string,
   promise: Promise<string>,
 ): void {
-  if (cachedImages.has(url) || pendingCachedImages.has(url)) return;
+  if (cachedImagePrefetched(url) || pendingCachedImages.has(url)) return;
   pendingCachedImages.set(url, promise);
   trim(pendingCachedImages);
   void promise
     .then((localUrl) => {
-      cachedImages.set(url, localUrl);
-      trim(cachedImages);
+      markCachedImagePrefetched(url, localUrl);
       pendingCachedImages.delete(url);
     })
     .catch(() => {

@@ -41,7 +41,8 @@ project follows [Semantic Versioning](https://semver.org/).
   while preserving overdue runs.
 - Keep Google Drive, Dropbox and MEGA folder links when a listing request
   fails.
-- Explain when clearing the cache keeps files with active links.
+- Clear unused cached media without restarting. Paused playback, open
+  images and active reads stay protected and count toward the cache limit.
 - Keep cache cleanup from removing a newly registered playback or transcode
   file.
 - Restore keyboard focus to the opener after closing a dialog with an auto-

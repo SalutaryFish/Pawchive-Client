@@ -10,6 +10,7 @@ import { ImageViewer } from "./ImageViewer";
 
 vi.mock("../../../shared/api", () => ({
   api: {
+    setActiveMedia: vi.fn().mockResolvedValue(undefined),
     cacheMedia: vi
       .fn()
       .mockResolvedValue("http://127.0.0.1:1/media/cached.jpg"),

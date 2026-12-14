@@ -37,7 +37,7 @@ pub struct RemoteSource {
 
 #[derive(Clone)]
 enum MediaSource {
-    File(PathBuf),
+    File(Arc<PathBuf>),
     Mega(Arc<crate::infra::providers::mega::MegaStream>),
     Proton(Arc<crate::infra::providers::proton::ProtonStream>),
     Remote(Arc<RemoteSource>),
@@ -47,6 +47,25 @@ enum MediaSource {
 struct Registered {
     source: MediaSource,
     at: Instant,
+    leased: bool,
+    awaiting_view: bool,
+}
+
+// Protect a newly published file between IPC resolution and a mounted view.
+// Background prefetches that never reach a view become evictable on their own.
+const HANDOFF: Duration = Duration::from_secs(30);
+
+impl Registered {
+    fn busy(&self) -> bool {
+        // HTTP handlers clone the source under the registry lock and keep
+        // their Arc through the last write, including early disconnects.
+        self.leased
+            || matches!(&self.source, MediaSource::File(file) if Arc::strong_count(file) > 1)
+    }
+
+    fn points_to(&self, path: &Path) -> bool {
+        matches!(&self.source, MediaSource::File(file) if file.as_path() == path)
+    }
 }
 
 /// Upper bound on registered loopback tokens. Every provider image, cached
@@ -54,43 +73,18 @@ struct Registered {
 /// the registry (and the pinned provider streams it holds) without limit.
 const MAX_REGISTERED_TOKENS: usize = 256;
 
-/// Grace window before a token may be evicted, so an active playback stream
-/// survives bursts of thumbnail registrations. A pruned token is not a hard
-/// failure: the player's fallback chain re-resolves and registers a fresh
-/// token.
-const TOKEN_MIN_AGE: Duration = Duration::from_secs(1800);
-
-/// Evict the oldest registry entries once the cap is exceeded. Entries past
-/// the grace window go first; if extreme churn leaves only young entries,
-/// plain oldest-first eviction still keeps the registry bounded.
+/// Never discard a paused player's token or lose track of a live file read.
 fn prune_tokens(tokens: &mut HashMap<String, Registered>) {
-    if tokens.len() <= MAX_REGISTERED_TOKENS {
-        return;
-    }
-    let now = Instant::now();
-    let mut candidates: Vec<(String, Instant)> = tokens
-        .iter()
-        .map(|(token, registered)| (token.clone(), registered.at))
-        .collect();
-    candidates.sort_by_key(|(_, at)| *at);
-
-    let excess = tokens.len().saturating_sub(MAX_REGISTERED_TOKENS);
-    let mut evicted = 0usize;
-    for (token, at) in candidates.iter() {
-        if evicted >= excess {
-            break;
-        }
-        if now.duration_since(*at) >= TOKEN_MIN_AGE {
-            tokens.remove(token);
-            evicted += 1;
-        }
-    }
     while tokens.len() > MAX_REGISTERED_TOKENS {
-        let Some((token, _)) = candidates.first() else {
+        let Some(oldest) = tokens
+            .iter()
+            .filter(|(_, entry)| !entry.busy())
+            .min_by_key(|(_, entry)| entry.at)
+            .map(|(token, _)| token.clone())
+        else {
             break;
         };
-        tokens.remove(token);
-        candidates.remove(0);
+        tokens.remove(&oldest);
     }
 }
 
@@ -231,6 +225,8 @@ impl LocalMediaServer {
                 Registered {
                     source,
                     at: Instant::now(),
+                    leased: false,
+                    awaiting_view: true,
                 },
             );
             prune_tokens(&mut tokens);
@@ -244,17 +240,46 @@ impl LocalMediaServer {
     }
 
     pub fn url_for(&self, path: &Path) -> String {
-        self.register(MediaSource::File(path.to_path_buf()))
+        self.register(MediaSource::File(Arc::new(path.to_path_buf())))
     }
 
-    /// Whether a file is still referenced by a loopback token. Cache pruning
-    /// must not unlink media that the player or an image viewer is using.
-    pub(crate) fn is_registered_path(&self, path: &Path) -> bool {
-        self.tokens.lock().is_ok_and(|tokens| {
-            tokens.values().any(
-                |registered| matches!(&registered.source, MediaSource::File(file) if file == path),
-            )
-        })
+    /// Replace the live view snapshot. Only already-issued local URLs can
+    /// match. No caller-supplied path ever reaches filesystem operations.
+    pub(crate) fn set_active_media(&self, urls: &[String]) -> AppResult<()> {
+        let base = self
+            .base_url
+            .read()
+            .map_err(|_| AppError::Io("media server unavailable".into()))?;
+        let prefix = format!("{base}/media/");
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|_| AppError::Io("media registry unavailable".into()))?;
+        for (token, entry) in tokens.iter_mut() {
+            entry.leased = urls
+                .iter()
+                .any(|url| url.strip_prefix(&prefix) == Some(token.as_str()));
+            if entry.leased {
+                entry.awaiting_view = false;
+            }
+        }
+        Ok(())
+    }
+
+    /// Call under CACHE_FILES. Check all aliases and retire idle tokens in
+    /// one critical section so a new request cannot start during unlink.
+    pub(crate) fn retire_idle_file(&self, path: &Path) -> bool {
+        let Ok(mut tokens) = self.tokens.lock() else {
+            return false;
+        };
+        if tokens.values().any(|entry| {
+            entry.points_to(path)
+                && (entry.busy() || (entry.awaiting_view && entry.at.elapsed() < HANDOFF))
+        }) {
+            return false;
+        }
+        tokens.retain(|_, entry| !entry.points_to(path));
+        true
     }
 
     /// Register a decrypted MEGA range stream and return the loopback URL the
@@ -397,9 +422,9 @@ async fn serve_file(
     mut socket: TcpStream,
     request: String,
     method: &str,
-    path: PathBuf,
+    path: Arc<PathBuf>,
 ) -> std::io::Result<()> {
-    let mut file = match File::open(&path).await {
+    let mut file = match File::open(path.as_path()).await {
         Ok(file) => file,
         Err(_) => return respond_status(&mut socket, "404 Not Found", "media not found").await,
     };
@@ -939,6 +964,36 @@ mod tests {
             parse_range("Range: bytes=0-", 0),
             ByteRange::Unsatisfiable
         ));
+    }
+
+    #[tokio::test]
+    async fn retired_tokens_respect_handoff_live_reads_and_paused_views() {
+        let server = LocalMediaServer::start().unwrap();
+        let path = Path::new("cached.mp4");
+        let url = server.url_for(path);
+        let token = url.rsplit('/').next().unwrap();
+        assert!(!server.retire_idle_file(path));
+        server.tokens.lock().unwrap().get_mut(token).unwrap().at -= HANDOFF;
+        server.set_active_media(std::slice::from_ref(&url)).unwrap();
+        for _ in 0..MAX_REGISTERED_TOKENS {
+            server.url_for(Path::new("thumbnail.jpg"));
+        }
+        assert!(!server.retire_idle_file(path));
+        let read = server.tokens.lock().unwrap()[token].source.clone();
+        server.set_active_media(&[]).unwrap();
+        assert!(!server.retire_idle_file(path));
+        drop(read);
+        assert!(server.retire_idle_file(path));
+        assert!(!server.tokens.lock().unwrap().contains_key(token));
+        let unused = server.url_for(path);
+        server
+            .tokens
+            .lock()
+            .unwrap()
+            .get_mut(unused.rsplit('/').next().unwrap())
+            .unwrap()
+            .at -= HANDOFF;
+        assert!(server.retire_idle_file(path));
     }
 
     #[tokio::test]
