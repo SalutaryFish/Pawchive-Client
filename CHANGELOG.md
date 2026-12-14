@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Release video metadata probes when leaving a post and skip unavailable
+  media.
 - Reveal image and queue actions when keyboard focus enters the row.
 - Adjust future scheduled downloads to local time after a timezone change
   while preserving overdue runs.

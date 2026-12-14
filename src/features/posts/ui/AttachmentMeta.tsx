@@ -30,6 +30,7 @@ function mediaSize(url: string): Promise<number | null> {
 
 function videoResolution(
   url: string,
+  signal: AbortSignal,
 ): Promise<{ width: number; height: number } | null> {
   return new Promise((resolve) => {
     const video = document.createElement("video");
@@ -37,6 +38,10 @@ function videoResolution(
     video.muted = true;
     video.playsInline = true;
     const finish = (size: { width: number; height: number } | null) => {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      video.onloadedmetadata = null;
+      video.onerror = null;
       video.removeAttribute("src");
       try {
         video.load();
@@ -45,6 +50,9 @@ function videoResolution(
       }
       resolve(size);
     };
+    const abort = () => finish(null);
+    const timer = window.setTimeout(abort, 15000);
+    signal.addEventListener("abort", abort, { once: true });
     video.onloadedmetadata = () => {
       finish(
         video.videoWidth > 0 && video.videoHeight > 0
@@ -71,6 +79,7 @@ export function AttachmentMeta({
   } | null>(null);
 
   useEffect(() => {
+    setSize(null);
     if (attachment.locked || attachment.resolving || attachment.unavailable) {
       return;
     }
@@ -90,14 +99,16 @@ export function AttachmentMeta({
   ]);
 
   useEffect(() => {
+    setResolution(null);
     if (
+      attachment.unavailable ||
       attachment.locked ||
       attachment.resolving ||
       (attachment.kind !== "video" && attachment.kind !== "image")
     ) {
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     const key = `${attachment.kind}:${attachment.url}`;
     const cached = resolutionCache.get(key);
     if (cached !== undefined) {
@@ -112,22 +123,22 @@ export function AttachmentMeta({
             let source = attachment.url;
             if (needsMediaResolution(source)) {
               const media = await api.resolveMedia(source).catch(() => null);
-              if (media) source = media.url;
+              if (!media || controller.signal.aborted) return null;
+              source = media.url;
             }
-            return videoResolution(source);
+            return videoResolution(source, controller.signal);
           })()
         : api
             .getImageDimensions(attachment.url)
             .then((value) => value ?? null)
             .catch(() => null);
     void load.then((value) => {
+      if (controller.signal.aborted || !value) return;
       resolutionCache.set(key, value);
       trimCache(resolutionCache);
-      if (!cancelled) setResolution(value);
+      setResolution(value);
     });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [
     attachment.kind,
     attachment.locked,
