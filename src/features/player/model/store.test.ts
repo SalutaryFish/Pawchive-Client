@@ -207,4 +207,18 @@ describe("player queue", () => {
     expect(hydrated?.queue).toEqual([]);
     expect(hydrated?.currentId).toBeNull();
   });
+
+  it("seeks even near the start of a single track", () => {
+    usePlayerStore.getState().playItems([item("only")]);
+    usePlayerStore.setState({ currentTime: 2, duration: 120 });
+    const seek = vi.fn();
+    window.addEventListener("pawchive:seek", seek);
+    try {
+      usePlayerStore.getState().previous();
+      expect(seek).toHaveBeenCalledWith(expect.objectContaining({ detail: 0 }));
+      expect(usePlayerStore.getState().duration).toBe(120);
+    } finally {
+      window.removeEventListener("pawchive:seek", seek);
+    }
+  });
 });

@@ -277,7 +277,7 @@ export const usePlayerStore = create<PlayerStore>()(
   previous: () => {
     const { queue, currentId, currentTime } = get();
     if (queue.length === 0) return;
-    if (currentTime > 3) {
+    if (queue.length === 1 || currentTime > 3) {
       get().seek(0);
       return;
     }
