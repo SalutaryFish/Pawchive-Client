@@ -157,6 +157,14 @@ mod tests {
     }
 
     #[test]
+    fn bounds_unicode_file_names() {
+        let name = safe_filename(&format!("{}.mp4", "🐾".repeat(120)));
+        assert!(name.len() <= 240);
+        assert!(name.ends_with(".mp4"));
+        assert!(safe_filename(&format!("a.{}", "界".repeat(300))).len() <= 240);
+    }
+
+    #[test]
     fn makes_safe_file_names() {
         assert_eq!(safe_filename("../../etc/passwd"), "passwd");
         assert_eq!(safe_filename("a/b\\c.mp4"), "c.mp4");

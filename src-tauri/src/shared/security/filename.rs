@@ -21,18 +21,20 @@ pub fn safe_filename(raw: &str) -> String {
     } else {
         trimmed.to_string()
     };
-    if name.chars().count() > 180 {
-        let ext = Path::new(&name)
+    // Leave room for a collision suffix on filesystems with a 255-byte limit.
+    if name.len() > 239 || name.chars().count() > 180 {
+        let suffix = Path::new(&name)
             .extension()
-            .map(|e| e.to_string_lossy().to_string())
+            .and_then(|ext| ext.to_str())
+            .filter(|ext| ext.len() <= 32)
+            .map(|ext| format!(".{ext}"))
             .unwrap_or_default();
-        let keep = 180usize.saturating_sub(ext.len() + 1);
-        let stem: String = name.chars().take(keep).collect();
-        name = if ext.is_empty() {
-            stem
-        } else {
-            format!("{stem}.{ext}")
-        };
+        let mut stem = name[..name.len() - suffix.len()]
+            .chars()
+            .take(180 - suffix.chars().count())
+            .collect::<String>();
+        stem.truncate(stem.floor_char_boundary(239 - suffix.len()));
+        name = format!("{}{suffix}", stem.trim_end_matches([' ', '.']));
     }
     if is_windows_reserved_name(&name) {
         name.insert(0, '_');

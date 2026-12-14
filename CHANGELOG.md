@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep long Unicode download filenames within filesystem limits.
 - Read MEGA image dimensions from a limited decrypted range.
 - Explain how to retry a failed scheduled download and check for partially
   queued files.
