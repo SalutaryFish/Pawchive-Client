@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Distinguish omitted and empty backup collections. Clearing a local
+  collection from an empty backup requires explicit opt-in.
 - Load secondary screens on demand to reduce the initial JavaScript bundle.
 - Refresh the creator and post link when adding the same file from a
   different post.

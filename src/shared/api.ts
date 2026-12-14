@@ -92,6 +92,7 @@ export const api = {
   exportSettingsBundle: (params: {
     settings: AppSettings;
     creatorFilters: Record<string, CreatorFilter>;
+    includeCreatorFilters?: boolean;
     includeFavorites: boolean;
     /** Desktop save-dialog path. Mobile passes null and gets the downloads folder. */
     path?: string | null;
@@ -99,6 +100,7 @@ export const api = {
     call<string>("export_settings_bundle", {
       settings: params.settings,
       creatorFilters: params.creatorFilters,
+      includeCreatorFilters: params.includeCreatorFilters,
       includeFavorites: params.includeFavorites,
       path: params.path ?? null,
     }),

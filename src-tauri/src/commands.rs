@@ -52,11 +52,18 @@ pub async fn export_settings_bundle(
     state: State<'_, AppState>,
     settings: AppSettings,
     creator_filters: BTreeMap<String, CreatorFilterSnapshot>,
+    include_creator_filters: Option<bool>,
     include_favorites: bool,
     path: Option<String>,
 ) -> AppResult<String> {
     SettingsService::new(st(&state))
-        .export_bundle(settings, creator_filters, include_favorites, path)
+        .export_bundle(
+            settings,
+            creator_filters,
+            include_creator_filters,
+            include_favorites,
+            path,
+        )
         .await
 }
 

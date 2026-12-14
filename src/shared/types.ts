@@ -299,6 +299,8 @@ export interface SettingsBundle {
   exportedAt: string;
   appVersion: string;
   settings: AppSettings;
+  creatorFiltersIncluded?: boolean;
+  favoritesIncluded?: boolean;
   creatorFilters: Record<string, CreatorFilter>;
   favorites: FavoriteCreatorSnapshot[];
 }

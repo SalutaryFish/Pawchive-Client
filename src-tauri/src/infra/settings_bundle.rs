@@ -46,6 +46,18 @@ pub(crate) fn parse(contents: &str) -> AppResult<SettingsBundle> {
     let value = serde_json::from_str::<serde_json::Value>(contents).map_err(|error| {
         AppError::Validation(format!("could not read the settings backup: {error}"))
     })?;
+    for (flag, collection) in [
+        ("favoritesIncluded", "favorites"),
+        ("creatorFiltersIncluded", "creatorFilters"),
+    ] {
+        if value.get(flag).and_then(serde_json::Value::as_bool) == Some(true)
+            && value.get(collection).is_none()
+        {
+            return Err(AppError::Validation(format!(
+                "missing backup collection {collection}"
+            )));
+        }
+    }
     validate_settings_shape(&value)?;
     let bundle = serde_json::from_value::<SettingsBundle>(value).map_err(|error| {
         AppError::Validation(format!("could not read the settings backup: {error}"))
@@ -109,6 +121,22 @@ mod tests {
             Vec::new(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn distinguishes_empty_excluded_and_legacy_collections() {
+        let mut backup = sample();
+        backup.creator_filters.clear();
+        backup.favorites.clear();
+        let mut data = serde_json::to_value(backup).unwrap();
+        assert_eq!(parse(&data.to_string()).unwrap().favorites_included, None);
+        data["favoritesIncluded"] = true.into();
+        data["creatorFiltersIncluded"] = false.into();
+        let parsed = parse(&data.to_string()).unwrap();
+        assert_eq!(parsed.favorites_included, Some(true));
+        assert_eq!(parsed.creator_filters_included, Some(false));
+        data.as_object_mut().unwrap().remove("favorites");
+        assert!(parse(&data.to_string()).is_err());
     }
 
     #[test]

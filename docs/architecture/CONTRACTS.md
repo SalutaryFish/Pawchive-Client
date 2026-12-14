@@ -55,7 +55,7 @@ codes/messages/retryability stay unchanged.
 ### Settings backup
 
 `export_settings_bundle` accepts `settings`, `creatorFilters`,
-`includeFavorites` and an optional `path`, and returns the written path.
+`includeFavorites`, optional `includeCreatorFilters` and optional `path`, and returns the written path.
 Without a `path` it writes to the current downloads folder, which is how mobile
 exports work. Desktop paths must be absolute and cannot contain `..`; mobile
 ignores a supplied path and always uses the app folder. `parse_settings_bundle`
@@ -77,6 +77,13 @@ object must contain every `AppSettings` field; incomplete files are rejected
 instead of resetting the missing settings to defaults. Adding a field to
 `AppSettings` requires a bundle version bump and a migration. The optional
 `favorites` list keeps older v1 backups compatible.
+
+
+Version 1 exports may include Boolean flags `creatorFiltersIncluded` and
+`favoritesIncluded`. An included collection must be present. A false flag
+requires an empty collection. For legacy files without flags, restore only
+nonempty collections. An explicitly included empty collection may clear local
+data only when the user enables its separate, initially off switch.
 
 ## Tauri events
 

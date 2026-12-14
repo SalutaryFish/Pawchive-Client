@@ -404,4 +404,35 @@ describe("settings", () => {
     });
     expect(loadCreatorFilter("fanbox", "7").keywords).toEqual([]);
   });
+
+  it.each([
+    [true, true], [true, false], [false, false], [undefined, false],
+  ] as const)("handles empty lists with inclusion %s and opt-in %s", async (included, clear) => {
+    saveCreatorFilter("patreon", "9", {
+      audioOnly: false, mediaFilter: "all", hideUnavailable: false,
+      overrideGlobalKeywords: false, keywords: ["keep"],
+    });
+    vi.mocked(api.parseSettingsBundle).mockResolvedValue(bundle({
+      favoritesIncluded: included, creatorFiltersIncluded: included,
+    }));
+    wrapper(<SettingsPage />);
+    fireEvent.change(await screen.findByLabelText("Settings backup file"), {
+      target: { files: [new File(["{}"], "backup.json")] },
+    });
+    await screen.findByText("Restore settings");
+    for (const name of ["Clear local favorite creators", "Clear local creator filters"]) {
+      const toggle = screen.queryByRole("switch", { name });
+      if (included) {
+        expect(toggle).toHaveAttribute("aria-checked", "false");
+        if (clear) fireEvent.click(toggle!);
+      } else {
+        expect(toggle).toBeNull();
+      }
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.queryByText("Restore settings")).toBeNull());
+    expect(loadCreatorFilter("patreon", "9").keywords).toEqual(clear ? [] : ["keep"]);
+    if (clear) expect(api.restoreFavoriteCreators).toHaveBeenCalledWith([]);
+    else expect(api.restoreFavoriteCreators).not.toHaveBeenCalled();
+  });
 });

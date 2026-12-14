@@ -51,6 +51,7 @@ impl SettingsService {
         &self,
         settings: AppSettings,
         creator_filters: BTreeMap<String, CreatorFilterSnapshot>,
+        include_creator_filters: Option<bool>,
         include_favorites: bool,
         path: Option<String>,
     ) -> AppResult<String> {
@@ -60,7 +61,9 @@ impl SettingsService {
         } else {
             Vec::new()
         };
-        let bundle = SettingsBundle::new(settings, creator_filters, favorites)?;
+        let mut bundle = SettingsBundle::new(settings, creator_filters, favorites)?;
+        bundle.creator_filters_included = include_creator_filters;
+        bundle.favorites_included = Some(include_favorites);
         let target = export_target(path)?.unwrap_or_else(|| {
             crate::infra::settings_bundle::default_export_path(&self.state.download_dir())
         });
@@ -195,6 +198,7 @@ mod tests {
             .export_bundle(
                 state.settings(),
                 BTreeMap::new(),
+                Some(true),
                 false,
                 Some(target.to_string_lossy().into_owned()),
             )
@@ -215,7 +219,7 @@ mod tests {
         let service = SettingsService::new(state.clone());
 
         let written = service
-            .export_bundle(state.settings(), BTreeMap::new(), false, None)
+            .export_bundle(state.settings(), BTreeMap::new(), None, false, None)
             .await
             .unwrap();
         let path = PathBuf::from(&written);
@@ -237,6 +241,7 @@ mod tests {
             .export_bundle(
                 state.settings(),
                 BTreeMap::new(),
+                Some(true),
                 false,
                 Some("backup.json".into()),
             )
@@ -256,6 +261,7 @@ mod tests {
             .export_bundle(
                 state.settings(),
                 BTreeMap::new(),
+                Some(true),
                 false,
                 Some(target.to_string_lossy().into_owned()),
             )
@@ -279,6 +285,7 @@ mod tests {
             .export_bundle(
                 state.settings(),
                 BTreeMap::new(),
+                Some(true),
                 true,
                 Some(target.to_string_lossy().into_owned()),
             )
@@ -320,6 +327,7 @@ mod tests {
             .export_bundle(
                 state.settings(),
                 BTreeMap::new(),
+                Some(true),
                 false,
                 Some(target.to_string_lossy().into_owned()),
             )

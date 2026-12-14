@@ -112,6 +112,10 @@ pub struct SettingsBundle {
     pub exported_at: String,
     #[serde(default)]
     pub app_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator_filters_included: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favorites_included: Option<bool>,
     pub settings: AppSettings,
     #[serde(default)]
     pub creator_filters: BTreeMap<String, CreatorFilterSnapshot>,
@@ -131,6 +135,8 @@ impl SettingsBundle {
         let bundle = Self {
             format: SETTINGS_BUNDLE_FORMAT.to_string(),
             version: SETTINGS_BUNDLE_VERSION,
+            creator_filters_included: None,
+            favorites_included: None,
             exported_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             app_version: APP_VERSION.to_string(),
             settings,
@@ -152,6 +158,13 @@ impl SettingsBundle {
                 "this settings backup uses unsupported version {}",
                 self.version
             )));
+        }
+        if (self.creator_filters_included == Some(false) && !self.creator_filters.is_empty())
+            || (self.favorites_included == Some(false) && !self.favorites.is_empty())
+        {
+            return Err(AppError::Validation(
+                "excluded backup collections must be empty".into(),
+            ));
         }
         self.settings.validate()?;
         if self.creator_filters.len() > MAX_CREATOR_FILTERS {

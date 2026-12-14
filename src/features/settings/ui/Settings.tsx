@@ -290,6 +290,7 @@ export function SettingsPage() {
       }
       const written = await api.exportSettingsBundle({
         settings: current,
+        includeCreatorFilters,
         creatorFilters: filters,
         includeFavorites,
         path,
@@ -358,7 +359,7 @@ export function SettingsPage() {
       let favoriteError: unknown = null;
       let filterError: unknown = null;
 
-      if (restoreFavorites && favoriteCount > 0) {
+      if (restoreFavorites && (favoriteCount > 0 || bundle.favoritesIncluded)) {
         try {
           restoredFavorites = await api.restoreFavoriteCreators(
             bundle.favorites ?? [],
@@ -369,7 +370,10 @@ export function SettingsPage() {
       }
 
       let restoredFilters = 0;
-      if (restoreCreatorFilters) {
+      if (
+        restoreCreatorFilters &&
+        (bundle.creatorFiltersIncluded || Object.keys(bundle.creatorFilters).length > 0)
+      ) {
         try {
           restoredFilters = importCreatorFilters(bundle.creatorFilters ?? {}, {
             replace: true,
@@ -1093,22 +1097,24 @@ export function SettingsPage() {
               {describeCount(pendingFilterCount, "creator filter")} and{" "}
               {describeCount(pendingFavoriteCount, "favorite creator")}.
             </p>
-            {pendingFilterCount > 0 ? (
+            {pendingFilterCount > 0 || pendingBundle.creatorFiltersIncluded ? (
               <Toggle
                 compact
                 checked={restoreCreatorFilters}
                 onChange={setRestoreCreatorFilters}
-                label={`Restore creator filters (${pendingFilterCount})`}
-                description="Replace the filters saved on this device with the ones in the backup."
+                label={pendingFilterCount ? `Restore creator filters (${pendingFilterCount})` : "Clear local creator filters"}
+                description={pendingFilterCount ? "Replace the filters saved on this device with the ones in the backup."
+                  : "This backup includes an empty list. Turn this on to remove all local creator filters."}
               />
             ) : null}
-            {pendingFavoriteCount > 0 ? (
+            {pendingFavoriteCount > 0 || pendingBundle.favoritesIncluded ? (
               <Toggle
                 compact
                 checked={restoreFavorites}
                 onChange={setRestoreFavorites}
-                label={`Restore favorite creators (${pendingFavoriteCount})`}
-                description="Replace the favorite creators saved on this device with the ones in the backup."
+                label={pendingFavoriteCount ? `Restore favorite creators (${pendingFavoriteCount})` : "Clear local favorite creators"}
+                description={pendingFavoriteCount ? "Replace the favorite creators saved on this device with the ones in the backup."
+                  : "This backup includes an empty list. Turn this on to remove all local favorite creators."}
               />
             ) : null}
             <p className="text-[10px] text-muted">
