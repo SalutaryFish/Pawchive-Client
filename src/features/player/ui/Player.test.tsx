@@ -116,8 +116,18 @@ describe("player", () => {
     );
   });
 
-  it("forces playback when the media element is paused but the UI says playing", () => {
+  it("returns to Play after autoplay permission is denied", async () => {
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(
+      new DOMException("User gesture required", "NotAllowedError"),
+    );
     render(<Player />);
+    await waitFor(() => expect(usePlayerStore.getState().playing).toBe(false));
+    expect(screen.getByLabelText("Play")).toBeInTheDocument();
+  });
+
+  it("forces playback when the media element is paused but the UI says playing", async () => {
+    render(<Player />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
     const video = document.querySelector("video") as HTMLVideoElement;
     expect(video).not.toBeNull();
     Object.defineProperty(video, "paused", {

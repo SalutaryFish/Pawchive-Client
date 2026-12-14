@@ -221,18 +221,34 @@ export function Player() {
     if (video) video.playbackRate = speed;
   }, [speed]);
 
-  useEffect(() => {
+  const playAttempt = useRef(0);
+  const requestPlayback = useCallback(() => {
     const video = videoRef.current;
-    if (!video || !item || !source) return;
-    if (playing) {
-      void video.play().catch(() => {
-        // Keep the play intent; onCanPlay retries when the element is ready.
-        setLoading(true);
-      });
-    } else {
-      video.pause();
+    if (!video || !source || !itemId || !usePlayerStore.getState().playing) return;
+    const attempt = ++playAttempt.current;
+    void video.play().catch((reason: unknown) => {
+      const state = usePlayerStore.getState();
+      if (
+        attempt !== playAttempt.current || videoRef.current !== video ||
+        state.currentId !== itemId || !state.playing || video.src !== source
+      ) return;
+      // Decode failures use the media element's error recovery path.
+      if (reason instanceof DOMException && reason.name === "NotSupportedError") return;
+      setLoading(false);
+      setPlaying(false);
+      if (!(reason instanceof DOMException && reason.name === "AbortError")) {
+        useAppStore.getState().toast("info", "Playback paused", "Press Play to retry.");
+      }
+    });
+  }, [itemId, source, setPlaying]);
+
+  useEffect(() => {
+    if (playing) requestPlayback();
+    else {
+      playAttempt.current++;
+      videoRef.current?.pause();
     }
-  }, [playing, item, source, setPlaying]);
+  }, [playing, requestPlayback]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -260,22 +276,8 @@ export function Player() {
         // Ignore seek errors and let play() decide.
       }
     }
-    const attempt = () => {
-      if (!usePlayerStore.getState().playing) return;
-      void video.play().catch(() => {
-        // Keep the user's play intent. onCanPlay retries once data is ready.
-        setLoading(true);
-      });
-    };
-    attempt();
-    if (video.readyState < 2) {
-      const retry = () => {
-        video.removeEventListener("canplay", retry);
-        attempt();
-      };
-      video.addEventListener("canplay", retry, { once: true });
-    }
-  }, []);
+    requestPlayback();
+  }, [requestPlayback]);
 
   const togglePlayback = useCallback(() => {
     const video = videoRef.current;
@@ -432,7 +434,7 @@ export function Player() {
         setLoading(false);
         const video = videoRef.current;
         if (video && usePlayerStore.getState().playing && video.paused) {
-          void video.play().catch(() => undefined);
+          requestPlayback();
         }
       }}
       onPlaying={() => {
