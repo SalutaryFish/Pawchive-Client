@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep a slow-loading post from interrupting a newer Play selection.
 - Fall back to the remote preview when a local image can no longer be opened.
 - Share playback progress between Android downloads and the corresponding
   posts.

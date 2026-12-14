@@ -36,6 +36,9 @@ import { ExceedsLimitBadge } from "./PostVisuals";
  * Popular cards and cloud-drive-info cards use the in-view enrichment child,
  * so a feed can render every known post before provider metadata arrives.
  */
+// Card instances share one player, so only the latest request may start playback.
+let latestPlayRequest = 0;
+
 export const PostCard = memo(function PostCard({
   post,
   enrichMedia = false,
@@ -175,6 +178,7 @@ function PostCardBody({
 
   const playPost = async () => {
     if (startingPlayback) return;
+    const request = ++latestPlayRequest;
     setStartingPlayback(true);
     try {
       const detail = await loadPostMedia({
@@ -183,6 +187,7 @@ function PostCardBody({
         creatorId: post.user,
         postId: post.id,
       });
+      if (request !== latestPlayRequest) return;
       const playable = actionableMedia(detail.attachments);
       if (playable.length === 0) {
         if (detail.attachments.some((attachment) => attachment.unavailable)) {
@@ -227,7 +232,7 @@ function PostCardBody({
         true,
       );
     } catch (error) {
-      reportError(error, "Could not play post");
+      if (request === latestPlayRequest) reportError(error, "Could not play post");
     } finally {
       setStartingPlayback(false);
     }

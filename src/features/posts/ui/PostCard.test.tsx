@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { usePlayerStore } from "../../player/model/store";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../shared/api";
 import { DEFAULT_SETTINGS } from "../../../shared/lib/constants";
@@ -9,6 +10,7 @@ import { PostCard } from "./PostCard";
 
 vi.mock("../../../shared/api", () => ({
   api: {
+    getPost: vi.fn(),
     getPostSummary: vi.fn(),
   },
 }));
@@ -214,5 +216,35 @@ describe("post card media state", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("ignores the older play request when two cards resolve out of order", async () => {
+    const detail = (id: string) => ({
+      post: { ...basePost, id, content: "", embed: null, shared_file: false,
+        edited: null, file: null, attachments: [] },
+      attachments: [{
+        url: "https://file.pawchive.pw/data/" + id, name: id, path: id,
+        kind: "video" as const, provider: "pawchive" as const, thumbnailUrl: null,
+        ext: "mp4", previewOnly: false,
+      }],
+      creator: null, next: null, prev: null,
+    });
+    let finish!: () => void;
+    vi.mocked(api.getPost)
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finish = () => resolve(detail("first"));
+      }))
+      .mockResolvedValueOnce(detail("second"));
+    for (const id of ["first", "second"]) {
+      renderCard({ ...basePost, title: id, id, mediaKinds: ["video"] });
+      fireEvent.click(screen.getByLabelText("Play " + id));
+    }
+    const current = () => {
+      const { queue, currentId } = usePlayerStore.getState();
+      return queue.find((entry) => entry.id === currentId)?.postId;
+    };
+    await waitFor(() => expect(current()).toBe("second"));
+    await act(async () => finish());
+    expect(current()).toBe("second");
   });
 });
