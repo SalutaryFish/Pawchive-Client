@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep schedules running in memory when saving fails, warn about unsaved
+  changes and isolate malformed schedule times.
 - Keep daily and weekly downloads at the selected local time after a daylight
   saving gap.
 - Count duplicate feed entries toward the scan limit so repeated pages cannot

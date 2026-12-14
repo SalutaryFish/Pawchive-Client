@@ -84,6 +84,37 @@ describe("creator download schedules", () => {
     );
   });
 
+  it("isolates a malformed schedule time from valid rows", () => {
+    const good = createCreatorDownloadSchedule({
+      creator: { service: "patreon", id: "42", name: "Ada" },
+      filters, frequency: "daily", time: "09:00", weekday: 1,
+    });
+    const bad = { ...good, id: "bad", time: 123, nextRunAt: undefined };
+    window.localStorage.setItem(DOWNLOAD_SCHEDULES_KEY, JSON.stringify([bad, good]));
+    expect(loadSchedules()).toContainEqual(good);
+  });
+
+  it("keeps a completed run in memory when the storage write fails", () => {
+    const schedule = createCreatorDownloadSchedule({
+      creator: { service: "patreon", id: "42", name: "Ada" },
+      filters, frequency: "daily", time: "09:00", weekday: 1,
+    });
+    const store = window.localStorage;
+    const target = Object.prototype.hasOwnProperty.call(store, "setItem") ? store : Storage.prototype;
+    const write = vi.spyOn(target, "setItem").mockImplementation(() => {
+      throw new Error("storage full");
+    });
+    try {
+      markScheduleRun(schedule.id, schedule.nextRunAt);
+      expect(loadSchedules()[0].nextRunAt).toBeGreaterThan(schedule.nextRunAt);
+      expect(useAppStore.getState().toasts[0]?.kind).toBe("error");
+    } finally {
+      write.mockRestore();
+      deleteSchedule(schedule.id);
+    }
+    expect(loadSchedules()).toEqual([]);
+  });
+
   it("stores, updates and deletes schedules", () => {
     const schedule = createCreatorDownloadSchedule({
       creator: { service: "patreon", id: "42", name: "Ada" },

@@ -39,6 +39,8 @@ const MEDIA_KINDS: MediaKind[] = [
 ];
 
 const runningSchedules = new Set<string>();
+let lastRead: string | null | undefined = null;
+let unsavedSchedules: CreatorDownloadSchedule[] | null = null;
 
 function storage(): Storage | null {
   try {
@@ -93,7 +95,12 @@ function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {
   );
   if (mediaKinds.length === 0) return null;
   const maxPosts = Number(raw.filters.maxPosts);
-  const nextRunAt = Number(raw.nextRunAt);
+  const nextRunAt = raw.nextRunAt;
+  const frequency = raw.frequency === "weekly" ? "weekly" : "daily";
+  const time = typeof raw.time === "string" ? raw.time : "09:00";
+  const weekday = typeof raw.weekday === "number" && Number.isFinite(raw.weekday)
+    ? Math.min(6, Math.max(0, Math.floor(raw.weekday)))
+    : 1;
   const now = Date.now();
   return {
     id:
@@ -121,10 +128,9 @@ function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {
       skipExisting: raw.filters.skipExisting !== false,
       order: raw.filters.order === "oldest" ? "oldest" : "newest",
     },
-    frequency: raw.frequency === "weekly" ? "weekly" : "daily",
-    time: typeof raw.time === "string" ? raw.time : "09:00",
-    weekday:
-      typeof raw.weekday === "number" ? Math.min(6, Math.max(0, raw.weekday)) : 1,
+    frequency,
+    time,
+    weekday,
     enabled: raw.enabled !== false,
     createdAt:
       typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt)
@@ -134,18 +140,22 @@ function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {
       typeof raw.lastRunAt === "number" && Number.isFinite(raw.lastRunAt)
         ? raw.lastRunAt
         : null,
-    nextRunAt: Number.isFinite(nextRunAt)
+    nextRunAt: typeof nextRunAt === "number" && Number.isFinite(nextRunAt)
       ? nextRunAt
-      : computeNextRun(now, raw.frequency === "weekly" ? "weekly" : "daily", raw.time ?? "09:00", raw.weekday ?? 1),
+      : computeNextRun(now, frequency, time, weekday),
   };
 }
 
 export function loadSchedules(): CreatorDownloadSchedule[] {
+  if (unsavedSchedules) return unsavedSchedules;
+  lastRead = undefined;
   const store = storage();
   if (!store) return [];
   try {
-    const parsed = JSON.parse(store.getItem(DOWNLOAD_SCHEDULES_KEY) ?? "[]");
+    const raw = store.getItem(DOWNLOAD_SCHEDULES_KEY);
+    const parsed = JSON.parse(raw ?? "[]");
     if (!Array.isArray(parsed)) return [];
+    lastRead = raw;
     return parsed
       .map(normalizeSchedule)
       .filter((schedule): schedule is CreatorDownloadSchedule => Boolean(schedule));
@@ -155,14 +165,27 @@ export function loadSchedules(): CreatorDownloadSchedule[] {
 }
 
 export function saveSchedules(schedules: CreatorDownloadSchedule[]): void {
-  const store = storage();
-  if (!store) return;
   try {
-    store.setItem(DOWNLOAD_SCHEDULES_KEY, JSON.stringify(schedules));
-    window.dispatchEvent(new Event(DOWNLOAD_SCHEDULES_EVENT));
+    // Never overwrite schedules we could not read or that another window
+    // changed while this session was using its in-memory fallback.
+    const store = window.localStorage;
+    if (lastRead === undefined || (unsavedSchedules && store.getItem(DOWNLOAD_SCHEDULES_KEY) !== lastRead)) {
+      throw new Error("Schedule storage changed");
+    }
+    const raw = JSON.stringify(schedules);
+    store.setItem(DOWNLOAD_SCHEDULES_KEY, raw);
+    lastRead = raw;
+    unsavedSchedules = null;
   } catch {
-    // Schedules still work for the current session if storage is unavailable.
+    // Keep the latest due times so the next tick cannot replay a finished run.
+    unsavedSchedules = schedules;
+    useAppStore.getState().toast(
+      "error",
+      "Schedule changes are temporary",
+      "Storage is unavailable. These changes may be lost when Pawchive closes.",
+    );
   }
+  window.dispatchEvent(new Event(DOWNLOAD_SCHEDULES_EVENT));
 }
 
 export function createCreatorDownloadSchedule({
