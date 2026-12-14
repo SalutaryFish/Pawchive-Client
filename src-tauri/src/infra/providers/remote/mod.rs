@@ -422,7 +422,8 @@ async fn expand_one(
                     })
                     .collect(),
             ),
-            Ok(_) | Err(_) => FolderExpansion::Empty("Google Drive folder"),
+            Ok(_) => FolderExpansion::Empty("Google Drive folder"),
+            Err(_) => FolderExpansion::Keep,
         };
     }
     if let Some(folder) = dropbox_folder_link(raw) {
@@ -433,7 +434,8 @@ async fn expand_one(
                     .map(|file| FolderFile::new(file.url, file.name, MediaProvider::Dropbox))
                     .collect(),
             ),
-            Ok(_) | Err(_) => FolderExpansion::Empty("Dropbox folder"),
+            Ok(_) => FolderExpansion::Empty("Dropbox folder"),
+            Err(_) => FolderExpansion::Keep,
         };
     }
     if let Some(id) = gofile_content_id(raw) {
@@ -528,7 +530,8 @@ async fn expand_one(
                     })
                     .collect(),
             ),
-            Ok(_) | Err(_) => FolderExpansion::Empty("MEGA folder"),
+            Ok(_) => FolderExpansion::Empty("MEGA folder"),
+            Err(_) => FolderExpansion::Keep,
         };
     }
     if let Some(link) = crate::infra::providers::proton::parse_link(raw) {

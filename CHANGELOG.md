@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep Google Drive, Dropbox and MEGA folder links when a listing request
+  fails.
 - Explain when clearing the cache keeps files with active links.
 - Keep cache cleanup from removing a newly registered playback or transcode
   file.
