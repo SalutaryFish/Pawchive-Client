@@ -1,3 +1,4 @@
+import { exportSchedules, importSchedules } from "../../downloads/model/downloadSchedules";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Ban,
@@ -116,6 +117,8 @@ export function SettingsPage() {
   const [hideAi, setHideAi] = useState(settings.hideAiPosts);
   const [clearingCache, setClearingCache] = useState(false);
   const [includeCreatorFilters, setIncludeCreatorFilters] = useState(true);
+  const [includeLibrary, setIncludeLibrary] = useState(false);
+  const [restoreLibrary, setRestoreLibrary] = useState(false);
   const [includeFavorites, setIncludeFavorites] = useState(true);
   const [exportingSettings, setExportingSettings] = useState(false);
   const [pendingBundle, setPendingBundle] = useState<SettingsBundle | null>(
@@ -293,6 +296,7 @@ export function SettingsPage() {
         includeCreatorFilters,
         creatorFilters: filters,
         includeFavorites,
+        librarySchedules: includeLibrary ? exportSchedules() : undefined,
         path,
       });
       const count = Object.keys(filters).length;
@@ -325,6 +329,7 @@ export function SettingsPage() {
     try {
       const bundle = await api.parseSettingsBundle(await readBackupFile(file));
       setPendingBundle(bundle);
+      setRestoreLibrary(false);
       setRestoreCreatorFilters(
         Object.keys(bundle.creatorFilters ?? {}).length > 0,
       );
@@ -383,6 +388,20 @@ export function SettingsPage() {
         }
       }
 
+      const restored: string[] = [];
+      if (restoreLibrary && bundle.library) {
+        try {
+          const counts = await api.restoreLibraryBackup(bundle.library);
+          restored.push(describeCount(counts.playlists, "playlist"),
+            describeCount(counts.progress, "resume position"),
+            describeCount(counts.downloads, "download record"),
+            describeCount(importSchedules(bundle.library.schedules), "paused schedule"));
+        } catch (error) {
+          await invalidateEverything(queryClient);
+          reportError(error, "Settings restored, but the library merge was incomplete");
+          return;
+        }
+      }
       await invalidateEverything(queryClient);
       setPendingBundle(null);
       if (favoriteError || filterError) {
@@ -395,7 +414,6 @@ export function SettingsPage() {
         return;
       }
 
-      const restored: string[] = [];
       if (restoredFavorites > 0) {
         restored.push(describeCount(restoredFavorites, "favorite creator"));
       }
@@ -919,6 +937,13 @@ export function SettingsPage() {
               label="Include favorite creators"
               description="Add the creators starred on this device to the backup."
             />
+            <Toggle
+              compact
+              checked={includeLibrary}
+              onChange={setIncludeLibrary}
+              label="Include library"
+              description="Include playlists, resume positions, schedules and completed download records. Private links may be omitted. Copy media files separately and keep the backup outside the app before uninstalling."
+            />
             <p className="text-[10px] leading-relaxed text-muted">
               {isMobile
                 ? "Exports are saved to the app's Downloads folder. Use Import to restore a backup."
@@ -1097,6 +1122,15 @@ export function SettingsPage() {
               {describeCount(pendingFilterCount, "creator filter")} and{" "}
               {describeCount(pendingFavoriteCount, "favorite creator")}.
             </p>
+            {pendingBundle.library ? (
+              <Toggle
+                compact
+                checked={restoreLibrary}
+                onChange={setRestoreLibrary}
+                label="Merge library"
+                description={`${pendingBundle.library.playlists.length} playlists, ${pendingBundle.library.progress.length} positions, ${pendingBundle.library.schedules.length} paused schedules and ${pendingBundle.library.downloads.length} download records. Existing entries stay. Copy files into Downloads first. Only matching files reconnect. ${pendingBundle.library.skipped} entries omitted at export.`}
+              />
+            ) : null}
             {pendingFilterCount > 0 || pendingBundle.creatorFiltersIncluded ? (
               <Toggle
                 compact

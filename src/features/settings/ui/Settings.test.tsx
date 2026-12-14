@@ -31,6 +31,7 @@ vi.mock("../../../shared/api", () => ({
     exportSettingsBundle: vi.fn(),
     parseSettingsBundle: vi.fn(),
     restoreFavoriteCreators: vi.fn(),
+    restoreLibraryBackup: vi.fn(),
     login: vi.fn(),
     logout: vi.fn(),
     syncAccountFavorites: vi.fn(),
@@ -317,6 +318,40 @@ describe("settings", () => {
       },
     ]);
     expect(api.parseSettingsBundle).toHaveBeenCalledWith("{}");
+  });
+
+  it("only adds the library to an export when selected", async () => {
+    wrapper(<SettingsPage />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Include library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(api.exportSettingsBundle).toHaveBeenCalledWith(
+      expect.objectContaining({ librarySchedules: [] }),
+    ));
+  });
+
+  it("requires opt-in for library restore and imports schedules paused", async () => {
+    const library: NonNullable<SettingsBundle["library"]> = {
+      playlists: [], progress: [], downloads: [], skipped: 0,
+      schedules: [{
+        id: "morning", creator: { service: "patreon", id: "42", name: "Ada" },
+        frequency: "daily", time: "08:30", weekday: 2,
+        filters: { fromDate: "", toDate: "", mediaKinds: ["audio"], order: "newest",
+          skipUnavailable: false, skipExisting: false, keywords: [], maxPosts: 20 },
+      }],
+    };
+    vi.mocked(api.parseSettingsBundle).mockResolvedValue(bundle({ library }));
+    vi.mocked(api.restoreLibraryBackup).mockResolvedValue({ playlists: 0, progress: 0, downloads: 0 });
+    wrapper(<SettingsPage />);
+    fireEvent.change(await screen.findByLabelText("Settings backup file"), {
+      target: { files: [new File(["{}"], "backup.json")] },
+    });
+    const toggle = await screen.findByRole("switch", { name: "Merge library" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(api.restoreLibraryBackup).toHaveBeenCalledWith(library));
+    const schedules = JSON.parse(localStorage.getItem("pawchive-creator-download-schedules") ?? "[]");
+    expect(schedules).toMatchObject([{ id: "morning", enabled: false, time: "08:30" }]);
   });
 
   it("skips favorite creators when restore favorites is off", async () => {

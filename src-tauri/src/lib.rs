@@ -191,6 +191,7 @@ pub fn run() {
             commands::export_settings_bundle,
             commands::parse_settings_bundle,
             commands::restore_favorite_creators,
+            commands::restore_library_backup,
             commands::get_config,
             commands::check_for_update,
             commands::open_external,

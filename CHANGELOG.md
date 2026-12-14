@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- Opt into library backups in Settings. Merge playlists, resume positions,
+  paused schedules and completed download records without replacing local
+  library entries. Copy media files separately.
+
 ### Fixed
 
 - Use the correct local time in backup filenames with long timezone names.

@@ -116,6 +116,8 @@ pub struct SettingsBundle {
     pub creator_filters_included: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favorites_included: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<super::LibraryBackup>,
     pub settings: AppSettings,
     #[serde(default)]
     pub creator_filters: BTreeMap<String, CreatorFilterSnapshot>,
@@ -135,6 +137,7 @@ impl SettingsBundle {
         let bundle = Self {
             format: SETTINGS_BUNDLE_FORMAT.to_string(),
             version: SETTINGS_BUNDLE_VERSION,
+            library: None,
             creator_filters_included: None,
             favorites_included: None,
             exported_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
@@ -148,6 +151,9 @@ impl SettingsBundle {
     }
 
     pub fn validate(&self) -> AppResult<()> {
+        if let Some(library) = &self.library {
+            library.validate()?;
+        }
         if self.format != SETTINGS_BUNDLE_FORMAT {
             return Err(AppError::Validation(
                 "this file is not a Pawchive settings backup".into(),

@@ -140,6 +140,13 @@ mod tests {
     }
 
     #[test]
+    fn refuses_incomplete_library_backups() {
+        let mut value = serde_json::to_value(sample()).unwrap();
+        value["library"] = serde_json::json!({"playlists": []});
+        assert!(parse(&value.to_string()).is_err());
+    }
+
+    #[test]
     fn writes_and_reads_a_bundle() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("backup.json");

@@ -4,7 +4,7 @@ import { api } from "../../../shared/api";
 import { useAppStore } from "../../../app/store";
 import { queryClient } from "../../../shared/lib/queryClient";
 import { invalidateDownloads } from "../../../shared/query/invalidation";
-import type { CreatorDownloadResult, MediaKind } from "../../../shared/types";
+import type { CreatorDownloadResult, MediaKind, ScheduleBackup } from "../../../shared/types";
 import { isCreatorBlocked } from "../../../shared/lib/blockedCreators";
 import {
   scanCreatorDownloadPosts,
@@ -204,6 +204,29 @@ export function saveSchedules(schedules: CreatorDownloadSchedule[]): void {
     );
   }
   window.dispatchEvent(new Event(DOWNLOAD_SCHEDULES_EVENT));
+}
+
+export function exportSchedules(): ScheduleBackup[] {
+  const rows = loadSchedules();
+  if (lastRead === undefined && !unsavedSchedules) throw new Error("Cannot read download schedules.");
+  return rows.map(({ id, creator, frequency, time, weekday, filters }) => ({
+    id, creator, frequency, time, weekday, filters,
+  }));
+}
+
+export function importSchedules(rows: ScheduleBackup[]): number {
+  if (!rows.length) return 0;
+  const existing = loadSchedules();
+  if (lastRead === undefined || unsavedSchedules) throw new Error("Schedule storage is unavailable.");
+  const ids = new Set(existing.map((row) => row.id));
+  const now = Date.now();
+  const additions = rows.filter((row) => !ids.has(row.id)).map((row) => ({
+    ...row, enabled: false, createdAt: now, lastRunAt: null, scheduledFrom: now,
+    nextRunAt: computeNextRun(now, row.frequency, row.time, row.weekday),
+  }));
+  if (additions.length) saveSchedules([...existing, ...additions]);
+  if (unsavedSchedules) throw new Error("Imported schedules could not be saved permanently.");
+  return additions.length;
 }
 
 export function createCreatorDownloadSchedule({

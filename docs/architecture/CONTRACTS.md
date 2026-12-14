@@ -3,12 +3,12 @@
 Phase 0 of the rebuild freezes these contracts. They must not change while code
 moves between modules.
 
-## Tauri commands (73)
+## Tauri commands (74)
 
 Settings/system: `get_settings`, `save_settings`, `get_config`,
 `check_for_update`, `open_external`, `set_status_bar_hidden`,
 `export_settings_bundle`, `parse_settings_bundle`,
-`restore_favorite_creators`.
+`restore_favorite_creators`, `restore_library_backup`.
 
 Creators: `sync_creators`, `get_creator_count`, `get_creator_index_status`,
 `list_creators`, `get_creator`, `get_creator_profile`, `get_creator_links`,
@@ -91,6 +91,22 @@ Version 1 exports may include Boolean flags `creatorFiltersIncluded` and
 requires an empty collection. For legacy files without flags, restore only
 nonempty collections. An explicitly included empty collection may clear local
 data only when the user enables its separate, initially off switch.
+
+The optional v1 `library` section is exported only when `librarySchedules`
+is supplied, including an empty array. Omission preserves legacy behavior.
+The section contains playlist metadata and ordered items, resume positions,
+completed download metadata relative to the download root, and schedule
+definitions. It excludes actual media, device paths, active transfers,
+links with queries or fragments and schedule run state. Review the omitted
+entry count before moving devices. The 5 MB cap still applies.
+
+`restore_library_backup` validates the section again. It inserts missing
+SQLite entries in one transaction. Existing playlist identities (name and
+creation time), progress keys, download URLs and paths win. Copy offline
+files first. Only regular files matching relative path and size inside
+Downloads are relinked. This is not a content hash check. Schedules merge
+separately in localStorage by id and start paused. Use a trusted backup.
+Legacy backups and empty library lists never clear local library data.
 
 ## Tauri events
 

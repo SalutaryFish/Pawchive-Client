@@ -26,6 +26,7 @@ import type {
   ResolvedMedia,
   Revision,
   SearchPage,
+  LibraryBackup,
   SettingsBundle,
   UpdateInfo,
 } from "./types";
@@ -94,6 +95,7 @@ export const api = {
     creatorFilters: Record<string, CreatorFilter>;
     includeCreatorFilters?: boolean;
     includeFavorites: boolean;
+    librarySchedules?: LibraryBackup["schedules"];
     /** Desktop save-dialog path. Mobile passes null and gets the downloads folder. */
     path?: string | null;
   }) =>
@@ -102,10 +104,15 @@ export const api = {
       creatorFilters: params.creatorFilters,
       includeCreatorFilters: params.includeCreatorFilters,
       includeFavorites: params.includeFavorites,
+      librarySchedules: params.librarySchedules,
       path: params.path ?? null,
     }),
   parseSettingsBundle: (contents: string) =>
     call<SettingsBundle>("parse_settings_bundle", { contents }),
+  restoreLibraryBackup: (library: LibraryBackup) =>
+    call<{ playlists: number; progress: number; downloads: number }>(
+      "restore_library_backup", { library },
+    ),
   restoreFavoriteCreators: (favorites: FavoriteCreatorSnapshot[]) =>
     call<number>("restore_favorite_creators", { favorites }),
   getConfig: () => call<PawchiveConfig>("get_config"),

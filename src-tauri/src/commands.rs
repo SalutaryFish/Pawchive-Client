@@ -13,9 +13,9 @@ use crate::shared::error::{AppError, AppResult};
 use crate::shared::models::{
     AccountState, Announcement, AppSettings, Attachment, Comment, CreatorDownloadRequest,
     CreatorDownloadResult, CreatorFilterSnapshot, CreatorIndexStatus, CreatorPage, CreatorProfile,
-    CreatorSummary, DownloadRecord, DownloadRequest, FavoriteCreatorSnapshot, PlaybackProgress,
-    Playlist, PlaylistItem, PostDetail, PostPage, PostSummary, Revision, SearchPage,
-    SettingsBundle,
+    CreatorSummary, DownloadRecord, DownloadRequest, FavoriteCreatorSnapshot, LibraryBackup,
+    LibraryRestored, PlaybackProgress, Playlist, PlaylistItem, PostDetail, PostPage, PostSummary,
+    Revision, ScheduleBackup, SearchPage, SettingsBundle,
 };
 use crate::shared::task::blocking;
 use std::collections::BTreeMap;
@@ -54,6 +54,7 @@ pub async fn export_settings_bundle(
     creator_filters: BTreeMap<String, CreatorFilterSnapshot>,
     include_creator_filters: Option<bool>,
     include_favorites: bool,
+    library_schedules: Option<Vec<ScheduleBackup>>,
     path: Option<String>,
 ) -> AppResult<String> {
     SettingsService::new(st(&state))
@@ -62,6 +63,7 @@ pub async fn export_settings_bundle(
             creator_filters,
             include_creator_filters,
             include_favorites,
+            library_schedules,
             path,
         )
         .await
@@ -74,6 +76,16 @@ pub async fn parse_settings_bundle(
 ) -> AppResult<SettingsBundle> {
     SettingsService::new(st(&state))
         .parse_bundle(contents)
+        .await
+}
+
+#[tauri::command]
+pub async fn restore_library_backup(
+    state: State<'_, AppState>,
+    library: LibraryBackup,
+) -> AppResult<LibraryRestored> {
+    SettingsService::new(st(&state))
+        .restore_library(library)
         .await
 }
 

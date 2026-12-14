@@ -1,7 +1,8 @@
 use crate::app::state::AppState;
 use crate::shared::error::{AppError, AppResult};
 use crate::shared::models::{
-    AppSettings, CreatorFilterSnapshot, FavoriteCreatorSnapshot, SettingsBundle,
+    AppSettings, CreatorFilterSnapshot, FavoriteCreatorSnapshot, LibraryBackup, LibraryRestored,
+    ScheduleBackup, SettingsBundle,
 };
 use crate::shared::task::blocking;
 use std::collections::BTreeMap;
@@ -53,6 +54,7 @@ impl SettingsService {
         creator_filters: BTreeMap<String, CreatorFilterSnapshot>,
         include_creator_filters: Option<bool>,
         include_favorites: bool,
+        schedules: Option<Vec<ScheduleBackup>>,
         path: Option<String>,
     ) -> AppResult<String> {
         let favorites = if include_favorites {
@@ -64,6 +66,11 @@ impl SettingsService {
         let mut bundle = SettingsBundle::new(settings, creator_filters, favorites)?;
         bundle.creator_filters_included = include_creator_filters;
         bundle.favorites_included = Some(include_favorites);
+        if let Some(rows) = schedules {
+            let db = Arc::clone(&self.state.db);
+            let root = self.state.download_dir();
+            bundle.library = Some(blocking(move || db.library_backup(&root, rows)).await?);
+        }
         let target = export_target(path)?.unwrap_or_else(|| {
             crate::infra::settings_bundle::default_export_path(&self.state.download_dir())
         });
@@ -79,6 +86,15 @@ impl SettingsService {
         let mut bundle = blocking(move || crate::infra::settings_bundle::parse(&contents)).await?;
         bundle.settings.download_dir = self.state.settings().download_dir;
         Ok(bundle)
+    }
+
+    pub(crate) async fn restore_library(
+        &self,
+        library: LibraryBackup,
+    ) -> AppResult<LibraryRestored> {
+        let db = Arc::clone(&self.state.db);
+        let root = self.state.download_dir();
+        blocking(move || db.restore_library(&root, library)).await
     }
 
     /// Replace local favorite creators with the backup's list. This is local
@@ -200,6 +216,7 @@ mod tests {
                 BTreeMap::new(),
                 Some(true),
                 false,
+                None,
                 Some(target.to_string_lossy().into_owned()),
             )
             .await
@@ -219,7 +236,7 @@ mod tests {
         let service = SettingsService::new(state.clone());
 
         let written = service
-            .export_bundle(state.settings(), BTreeMap::new(), None, false, None)
+            .export_bundle(state.settings(), BTreeMap::new(), None, false, None, None)
             .await
             .unwrap();
         let path = PathBuf::from(&written);
@@ -243,6 +260,7 @@ mod tests {
                 BTreeMap::new(),
                 Some(true),
                 false,
+                None,
                 Some("backup.json".into()),
             )
             .await
@@ -263,6 +281,7 @@ mod tests {
                 BTreeMap::new(),
                 Some(true),
                 false,
+                None,
                 Some(target.to_string_lossy().into_owned()),
             )
             .await
@@ -287,6 +306,7 @@ mod tests {
                 BTreeMap::new(),
                 Some(true),
                 true,
+                None,
                 Some(target.to_string_lossy().into_owned()),
             )
             .await
@@ -329,6 +349,7 @@ mod tests {
                 BTreeMap::new(),
                 Some(true),
                 false,
+                None,
                 Some(target.to_string_lossy().into_owned()),
             )
             .await

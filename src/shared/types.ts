@@ -292,6 +292,35 @@ export interface FavoriteCreatorSnapshot {
   addedAt: number;
 }
 
+export interface ScheduleBackup {
+  id: string;
+  creator: { service: string; id: string; name: string };
+  frequency: "daily" | "weekly";
+  time: string;
+  weekday: number;
+  filters: {
+    fromDate: string;
+    toDate: string;
+    mediaKinds: MediaKind[];
+    keywords: string[];
+    maxPosts: number;
+    order: "newest" | "oldest";
+    skipExisting: boolean;
+    skipUnavailable: boolean;
+  };
+}
+
+export interface LibraryBackup {
+  playlists: (Pick<Playlist, "name" | "description" | "createdAt" | "updatedAt"> & {
+    items: PlaylistItem[];
+  })[];
+  progress: PlaybackProgress[];
+  downloads: (Pick<DownloadRecord, "url" | "mediaKind" | "title" | "creatorName" |
+    "service" | "creatorId" | "postId" | "createdAt"> & { relativePath: string; bytes: number })[];
+  schedules: ScheduleBackup[];
+  skipped: number;
+}
+
 /** Portable backup written by Settings → Backup. */
 export interface SettingsBundle {
   format: "pawchive-settings";
@@ -299,6 +328,7 @@ export interface SettingsBundle {
   exportedAt: string;
   appVersion: string;
   settings: AppSettings;
+  library?: LibraryBackup;
   creatorFiltersIncluded?: boolean;
   favoritesIncluded?: boolean;
   creatorFilters: Record<string, CreatorFilter>;
