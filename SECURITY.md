@@ -168,3 +168,19 @@ needed to browse the archive and, when signed in, account/favorite requests.
 - Release builds are produced from tagged commits by GitHub Actions. Code
   signing and notarisation credentials, when configured, are supplied through
   repository secrets and are never committed.
+
+## Recurring dependency review
+
+The read-only **Dependency audit** workflow runs on Mondays at 09:23 UTC
+on the default branch and can be run manually from Actions. It checks the npm
+and Rust lockfiles independently. Moderate or higher npm advisories and
+known Rust vulnerabilities fail their respective jobs. Review the full log
+for maintenance notices as well. This job is separate from build and release
+workflows and never publishes changes.
+
+Run `npm audit --package-lock-only --audit-level=moderate` at the repository
+root and `cargo audit` in `src-tauri` with cargo-audit 0.23.0. For a Rust
+finding, check `cargo tree --locked --target all -i <crate>@<version>`
+and verify compatible fixes through the parent SDK. Keep unresolved
+advisories visible. Track changes to Proton Drive, pgp and the Tauri opener
+before distributing new builds.
