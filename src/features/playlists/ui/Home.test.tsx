@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { useAppStore } from "../../../app/store";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../shared/api";
 import { HomePage } from "./Home";
@@ -58,5 +59,15 @@ describe("home page", () => {
     wrapper(<HomePage />);
     const button = await screen.findByLabelText("Download playlist");
     expect(fireEvent.keyDown(button, { key })).toBe(true);
+  });
+
+  it("reports zero queued downloads without claiming success", async () => {
+    useAppStore.setState({ toasts: [] });
+    vi.mocked(api.downloadPlaylist).mockResolvedValue(0);
+    wrapper(<HomePage />);
+    fireEvent.click(await screen.findByLabelText("Download playlist"));
+    await waitFor(() => expect(useAppStore.getState().toasts[0]).toMatchObject({
+      kind: "info", title: "No files queued",
+    }));
   });
 });

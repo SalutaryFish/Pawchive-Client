@@ -217,6 +217,10 @@ export function PlaylistPage({ playlistId }: { playlistId: number }) {
   const download = useMutation({
     mutationFn: () => startPlaylistDownload(playlistId),
     onSuccess: (count) => {
+      if (count === 0) {
+        toast("info", "No files queued", "There are no new files to download.");
+        return;
+      }
       toast("success", "Download started", `${count} file${count === 1 ? "" : "s"} queued.`);
     },
     onError: (error) => reportError(error, "Could not download playlist"),

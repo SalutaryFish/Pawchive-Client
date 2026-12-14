@@ -258,6 +258,10 @@ export function HomePage() {
     setBusyId(playlist.id);
     try {
       const count = await startPlaylistDownload(playlist.id);
+      if (count === 0) {
+        toast("info", "No files queued", "There are no new files to download.");
+        return;
+      }
       toast("success", "Download started", `${count} file${count === 1 ? "" : "s"} queued.`);
     } catch (error) {
       reportError(error, "Could not download playlist");
