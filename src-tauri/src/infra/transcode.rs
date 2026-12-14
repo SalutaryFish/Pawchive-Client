@@ -111,28 +111,56 @@ fn output_path(state: &AppState, url: &str) -> PathBuf {
     crate::infra::media_cache::cache_dir(state).join(format!("transcoded-{hash}.mp4"))
 }
 
-async fn probe_duration(ffprobe: &Path, input: &Path) -> Option<f64> {
-    let output = Command::new(ffprobe)
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-        ])
-        .arg(input)
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&output.stdout)
+async fn probe_output(
+    command: &mut Command,
+    token: Option<&CancellationToken>,
+    limit: Duration,
+) -> AppResult<Option<std::process::Output>> {
+    command.kill_on_drop(true);
+    let run = tokio::time::timeout(limit, command.output());
+    let result = if let Some(token) = token {
+        tokio::select! {
+            biased;
+            _ = token.cancelled() => return Err(AppError::Cancelled),
+            result = run => result,
+        }
+    } else {
+        run.await
+    };
+    Ok(result
+        .ok()
+        .and_then(Result::ok)
+        .filter(|out| out.status.success()))
+}
+
+async fn probe_duration(
+    ffprobe: &Path,
+    input: &Path,
+    token: Option<&CancellationToken>,
+) -> AppResult<Option<f64>> {
+    let Some(output) = probe_output(
+        Command::new(ffprobe)
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+            ])
+            .arg(input),
+        token,
+        Duration::from_secs(15),
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    Ok(String::from_utf8_lossy(&output.stdout)
         .trim()
         .parse::<f64>()
         .ok()
-        .filter(|value| value.is_finite() && *value > 0.0)
+        .filter(|value| value.is_finite() && *value > 0.0))
 }
 
 fn parse_timecode(value: &str) -> Option<f64> {
@@ -192,24 +220,30 @@ fn parse_media_probe(raw: &[u8]) -> Option<MediaProbe> {
     Some(probe)
 }
 
-async fn probe_media(ffprobe: &Path, input: &Path) -> Option<MediaProbe> {
-    let output = Command::new(ffprobe)
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "stream=codec_type,codec_name",
-            "-of",
-            "json",
-        ])
-        .arg(input)
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    parse_media_probe(&output.stdout)
+async fn probe_media(
+    ffprobe: &Path,
+    input: &Path,
+    token: Option<&CancellationToken>,
+) -> AppResult<Option<MediaProbe>> {
+    let Some(output) = probe_output(
+        Command::new(ffprobe)
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name",
+                "-of",
+                "json",
+            ])
+            .arg(input),
+        token,
+        Duration::from_secs(15),
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    Ok(parse_media_probe(&output.stdout))
 }
 
 fn media_plan(probe: &MediaProbe, apple: bool) -> MediaPlan {
@@ -376,21 +410,24 @@ async fn run_ffmpeg(
     Ok(())
 }
 
-async fn ffmpeg_h264_encoder(ffmpeg: &Path) -> H264Encoder {
-    let output = Command::new(ffmpeg)
-        .args(["-hide_banner", "-encoders"])
-        .output()
-        .await
-        .ok();
+async fn ffmpeg_h264_encoder(
+    ffmpeg: &Path,
+    token: Option<&CancellationToken>,
+) -> AppResult<H264Encoder> {
+    let output = probe_output(
+        Command::new(ffmpeg).args(["-hide_banner", "-encoders"]),
+        token,
+        Duration::from_secs(15),
+    )
+    .await?;
     let encoders = output
-        .filter(|output| output.status.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).to_string())
         .unwrap_or_default();
-    select_h264_encoder(
+    Ok(select_h264_encoder(
         &encoders,
         cfg!(any(target_os = "macos", target_os = "ios")),
         cfg!(target_os = "windows"),
-    )
+    ))
 }
 
 pub async fn transcode_media(
@@ -570,12 +607,12 @@ pub async fn transcode_media(
 
         let ffprobe = ffprobe_path(&ffmpeg);
         let duration = if let Some(ffprobe) = &ffprobe {
-            probe_duration(ffprobe, &source_path).await
+            probe_duration(ffprobe, &source_path, token).await?
         } else {
             None
         };
         let probe = if let Some(ffprobe) = &ffprobe {
-            probe_media(ffprobe, &source_path).await
+            probe_media(ffprobe, &source_path, token).await?
         } else {
             None
         };
@@ -588,7 +625,7 @@ pub async fn transcode_media(
             .as_ref()
             .and_then(|probe| probe.video.as_deref())
             == Some("hevc");
-        let hardware = ffmpeg_h264_encoder(&ffmpeg).await;
+        let hardware = ffmpeg_h264_encoder(&ffmpeg, token).await?;
         let attempts: Vec<MediaPlan> = match plan {
             MediaPlan::Copy => vec![MediaPlan::Copy, MediaPlan::Transcode],
             MediaPlan::CopyVideoTranscodeAudio => {
@@ -688,6 +725,25 @@ pub async fn transcode_media(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn bounds_probe_lifetime_and_observes_cancellation() {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("10");
+        let token = CancellationToken::new();
+        token.cancel();
+        assert!(matches!(
+            probe_output(&mut cmd, Some(&token), Duration::from_secs(15)).await,
+            Err(AppError::Cancelled)
+        ));
+        let timed = tokio::time::timeout(
+            Duration::from_secs(2),
+            probe_output(&mut cmd, None, Duration::from_millis(30)),
+        )
+        .await;
+        assert!(timed.unwrap().unwrap().is_none());
+    }
 
     #[test]
     fn parses_ffmpeg_timecodes() {

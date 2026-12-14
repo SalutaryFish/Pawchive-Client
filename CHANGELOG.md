@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Stop stalled FFmpeg discovery and metadata probes on timeout or
+  cancellation.
 - Show an informational message when a playlist queues no downloads.
 - Show an active filter when ASMR is explicitly turned off for a creator.
 - Announce notifications and errors to screen readers.
