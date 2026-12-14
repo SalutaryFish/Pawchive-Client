@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../../migrations/0004_download_thumbnails.sql"),
     include_str!("../../../migrations/0005_creator_imported.sql"),
     include_str!("../../../migrations/0006_playlist_position.sql"),
+    include_str!("../../../migrations/0007_media_lookups.sql"),
 ];
 
 /// Preserve the raw corrupt settings row before the app falls back to defaults.
@@ -513,6 +514,50 @@ mod tests {
         assert_eq!(db.get_playlist(playlist.id).unwrap().unwrap().name, "Later");
         db.delete_playlist(playlist.id).unwrap();
         assert!(db.list_playlist_items(playlist.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn media_lookup_migration_preserves_existing_items_and_indexes_urls() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("upgrade.sqlite3");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for sql in &MIGRATIONS[..6] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.execute_batch(
+                "PRAGMA user_version = 6;
+                 INSERT INTO playlists(id, name, created_at, updated_at) VALUES(1, 'Mix', 1, 1);
+                 INSERT INTO playlist_items(playlist_id, media_path, media_url, added_at)
+                 VALUES(1, '/clip', 'https://example.com/clip', 1);",
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.list_playlist_items(1).unwrap()[0].media_path, "/clip");
+        db.with_conn(|conn| {
+            for (sql, index) in [
+                (
+                    "SELECT thumbnail_url FROM playlist_items WHERE media_url = ?1
+                  AND thumbnail_url IS NOT NULL LIMIT 1",
+                    "idx_playlist_thumbnail_url",
+                ),
+                (
+                    "SELECT file_path FROM downloads WHERE url = ?1 AND status = 'completed'
+                  ORDER BY created_at DESC LIMIT 1",
+                    "idx_completed_download_url",
+                ),
+            ] {
+                let plan: String = conn.query_row(
+                    &format!("EXPLAIN QUERY PLAN {sql}"),
+                    ["https://example.com/clip"],
+                    |row| row.get(3),
+                )?;
+                assert!(plan.contains(index), "{plan}");
+            }
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]
