@@ -481,10 +481,21 @@ export function useDownloadScheduler(): void {
       }
     };
     tick();
+    // Mobile webviews can suspend timers for hours. A resume may deliver
+    // several events in the same turn. runningSchedules guards the scan.
+    const resume = () => {
+      if (!document.hidden) tick();
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("pageshow", resume);
     const timer = window.setInterval(tick, 60_000);
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pageshow", resume);
     };
   }, [ready]);
 }

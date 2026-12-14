@@ -229,7 +229,10 @@ Changing any shape requires an explicit migration.
 - Creator download schedules are stored in localStorage, run while the app is
   open, and are managed from the Schedules button beside Choose creator.
   Each schedule's settings can change its time, media types, limits, keywords
-  and skip-existing behavior.
+  and skip-existing behavior. The foreground scheduler checks on startup,
+  focus, page restoration and visibility changes as well as once a minute.
+  Already queued transfers use the native download service. Closing the app
+  does not create a native scheduled job.
 - Clearing completed or all downloads removes database records; completed
   media files stay on disk. Only partial files from non-completed records are
   removed.

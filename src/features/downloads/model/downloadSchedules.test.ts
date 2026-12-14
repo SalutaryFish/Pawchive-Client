@@ -298,6 +298,36 @@ describe("creator download schedules", () => {
     expect(loadSchedules()[0].nextRunAt).toBeGreaterThan(Date.now());
   });
 
+  it("catches up immediately when the app returns, with one scan per due schedule", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 5, 1, 8).getTime());
+    const row = createCreatorDownloadSchedule({
+      creator: { service: "patreon", id: "42", name: "Ada" },
+      filters, frequency: "daily", time: "09:00", weekday: 1,
+    });
+    const scan = vi.spyOn(api, "getCreatorDownloadPosts").mockResolvedValue({
+      items: [], offset: 0, hasMore: false,
+    });
+    const ready = useAppStore.getState().ready;
+    useAppStore.setState({ ready: true });
+    const hook = renderHook(useDownloadScheduler);
+    try {
+      clock.mockReturnValue(row.nextRunAt + 1000);
+      window.dispatchEvent(new Event("pageshow"));
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(scan).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(loadSchedules()[0].nextRunAt).toBeGreaterThan(Date.now()));
+      hook.unmount();
+      clock.mockReturnValue(loadSchedules()[0].nextRunAt);
+      window.dispatchEvent(new Event("focus"));
+      expect(scan).toHaveBeenCalledOnce();
+    } finally {
+      hook.unmount();
+      useAppStore.setState({ ready });
+      clock.mockRestore();
+    }
+  });
+
   it("retries a transient scheduled scan once, even after reloading the list", async () => {
     vi.useFakeTimers();
     const ready = useAppStore.getState().ready;
