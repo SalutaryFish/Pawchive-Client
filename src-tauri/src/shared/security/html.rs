@@ -71,7 +71,8 @@ pub fn sanitize_html(raw: &str) -> String {
                 return Some("_blank".into());
             }
             if element == "img" && attribute == "src" {
-                if value.starts_with("https://") {
+                if value.starts_with("https://") && super::validate_media_remote_url(value).is_ok()
+                {
                     return Some(value.into());
                 }
                 return None;

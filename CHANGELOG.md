@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Check embedded images for private hosts, embedded credentials and unsafe
+  ports.
 - Reject partial and empty media before caching or converting it, and ignore
   empty cache entries.
 - Pause the old track during queue switches and ignore its late media events.

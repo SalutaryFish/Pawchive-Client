@@ -41,6 +41,21 @@ mod tests {
     }
 
     #[test]
+    fn applies_media_url_policy_to_embedded_images() {
+        for url in [
+            "https://localhost/image.png",
+            "https://192.168.0.1/image.png",
+            "https://user@example.com/image.png",
+            "https://example.com:8443/image.png",
+        ] {
+            let clean = sanitize_html(&format!(r#"<img src="{url}" alt="photo">"#));
+            assert!(!clean.contains("src="), "{clean}");
+        }
+        let clean = sanitize_html(r#"<img src="https://example.com/image.png">"#);
+        assert!(clean.contains("https://example.com/image.png"));
+    }
+
+    #[test]
     fn sanitizes_script_content() {
         let dirty = r#"<p onclick="steal()">hi<script>alert(1)</script><a href="javascript:alert(1)">x</a><img src="http://evil/x.png"></p>"#;
         let clean = sanitize_html(dirty);
