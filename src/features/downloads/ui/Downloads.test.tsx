@@ -208,6 +208,17 @@ describe("downloads page", () => {
     expect(within(dialog).getByText(/Daily at 09:00/)).toBeInTheDocument();
   });
 
+  it("leaves cancelled downloads alone when retrying failures", async () => {
+    vi.mocked(api.listDownloads).mockResolvedValue([
+      record({ id: "cancel", status: "cancelled" }),
+      record({ id: "error", status: "failed" }),
+    ]);
+    wrapper(<DownloadsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry failed" }));
+    await waitFor(() => expect(api.retryDownload).toHaveBeenCalledWith("error"));
+    expect(api.retryDownload).not.toHaveBeenCalledWith("cancel");
+  });
+
   it("retries all failed downloads and no longer shows Clear completed", async () => {
     wrapper(<DownloadsPage />);
     expect(await screen.findByText("Failed file")).toBeInTheDocument();

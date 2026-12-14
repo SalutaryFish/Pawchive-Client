@@ -34,7 +34,7 @@ import type { PlaylistItemInput } from "../../../shared/types";
 const DOWNLOAD_CHUNK = 80;
 let savedDownloadsVisible = DOWNLOAD_CHUNK;
 
-type StatusFilter = "all" | "active" | "completed" | "failed";
+type StatusFilter = "all" | "active" | "completed" | "failed" | "cancelled";
 type MediaFilter = "all" | "image" | "video" | "audio" | "file";
 type DownloadSort = "newest" | "oldest" | "largest" | "name";
 
@@ -43,6 +43,7 @@ const STATUS_LABELS: Record<StatusFilter, string> = {
   active: "Active",
   completed: "Completed",
   failed: "Failed",
+  cancelled: "Cancelled",
 };
 
 export function DownloadsPage() {
@@ -123,7 +124,7 @@ export function DownloadsPage() {
   const failedItems = useMemo(
     () =>
       allItems.filter(
-        (item) => item.status === "failed" || item.status === "cancelled",
+        (item) => item.status === "failed",
       ),
     [allItems],
   );
@@ -174,8 +175,8 @@ export function DownloadsPage() {
         }
       } else if (statusFilter === "completed") {
         if (item.status !== "completed") return false;
-      } else if (statusFilter === "failed") {
-        if (item.status !== "failed" && item.status !== "cancelled") {
+      } else if (statusFilter === "failed" || statusFilter === "cancelled") {
+        if (item.status !== statusFilter) {
           return false;
         }
       }
@@ -385,6 +386,7 @@ export function DownloadsPage() {
                     ["active", activeItems.length],
                     ["completed", completedItems.length],
                     ["failed", failedItems.length],
+                    ["cancelled", allItems.length - activeItems.length - completedItems.length - failedItems.length],
                   ] as Array<[StatusFilter, number]>
                 ).map(([value, count]) => (
                   <button

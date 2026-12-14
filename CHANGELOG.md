@@ -15,6 +15,7 @@ project follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Load profiles, linked creators and posts with numeric archive identifiers.
+- Keep cancelled downloads out of Retry failed.
 
 - Show fully archived Kemono posts as imported and keep their media available
   in feeds and post details.
