@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Modal, Toggle } from "./ui";
+import { useAppStore } from "../app/store";
+import { Modal, Toaster, Toggle } from "./ui";
 
 describe("Toggle", () => {
   it("toggles from the label row and exposes switch semantics", () => {
@@ -72,4 +73,14 @@ describe("Modal", () => {
     rerender(view(false));
     await waitFor(() => expect(opener).toHaveFocus());
   });
+});
+
+it("announces ordinary notifications politely and errors urgently", () => {
+  useAppStore.setState({ toasts: [
+    { id: "1", title: "Saved", kind: "success" },
+    { id: "2", title: "Failed", kind: "error" },
+  ] });
+  render(<Toaster />);
+  expect(screen.getByRole("status")).toHaveTextContent("Saved");
+  expect(screen.getByRole("alert")).toHaveTextContent("Failed");
 });

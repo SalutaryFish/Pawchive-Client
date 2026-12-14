@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Announce notifications and errors to screen readers.
 - Clean up partial files in the original download folder after a settings
   change.
 - Restart a single track when pressing Previous near the beginning.

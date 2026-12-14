@@ -517,6 +517,7 @@ export function Toaster() {
               : Info;
         return (
           <div
+            role={toast.kind === "error" ? "alert" : "status"}
             key={toast.id}
             className={cn(
               "pointer-events-auto flex items-start gap-2 rounded-lg border bg-elevated/95 px-3 py-2 shadow-lift backdrop-blur animate-slide-up",
