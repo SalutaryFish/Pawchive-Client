@@ -141,9 +141,10 @@ describe("player", () => {
 
   it.each([false, true])(
     "toggles mute with M when expanded is %s",
-    (expanded) => {
+    async (expanded) => {
       usePlayerStore.setState({ expanded });
       render(<Player />);
+      await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
 
       fireEvent.keyDown(window, { key: "m" });
       expect(usePlayerStore.getState().muted).toBe(true);
@@ -155,9 +156,10 @@ describe("player", () => {
 
   it.each([false, true])(
     "pauses with K when expanded is %s",
-    (expanded) => {
+    async (expanded) => {
       usePlayerStore.setState({ expanded });
       render(<Player />);
+      await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
       const video = document.querySelector("video") as HTMLVideoElement;
       Object.defineProperty(video, "paused", {
         configurable: true,
@@ -171,9 +173,10 @@ describe("player", () => {
 
   it.each([false, true])(
     "pauses with Space when expanded is %s",
-    (expanded) => {
+    async (expanded) => {
       usePlayerStore.setState({ expanded });
       render(<Player />);
+      await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
       const video = document.querySelector("video") as HTMLVideoElement;
       Object.defineProperty(video, "paused", {
         configurable: true,
@@ -196,23 +199,26 @@ describe("player", () => {
     expect(usePlayerStore.getState().playing).toBe(true);
   });
 
-  it("expands the player with F when minimized", () => {
+  it("expands the player with F when minimized", async () => {
     render(<Player />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
 
     fireEvent.keyDown(window, { key: "f" });
     expect(usePlayerStore.getState().expanded).toBe(true);
   });
 
-  it("minimizes the player with F when expanded", () => {
+  it("minimizes the player with F when expanded", async () => {
     usePlayerStore.setState({ expanded: true });
     render(<Player />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
 
     fireEvent.keyDown(window, { key: "f" });
     expect(usePlayerStore.getState().expanded).toBe(false);
   });
 
-  it("ignores playback keys while typing", () => {
+  it("ignores playback keys while typing", async () => {
     render(<Player />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
     const input = document.createElement("input");
     document.body.appendChild(input);
     input.focus();
@@ -237,33 +243,37 @@ describe("player", () => {
     ).toBeTruthy();
   });
 
-  it("opens the original post from the compact player title", () => {
+  it("opens the original post from the compact player title", async () => {
     window.location.hash = "#/home";
     render(<Player />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
     fireEvent.click(screen.getByTitle("Open original post"));
     expect(window.location.hash).toBe("#/post/patreon/1/2");
   });
 
-  it("minimizes the player and opens the post from the expanded title", () => {
+  it("minimizes the player and opens the post from the expanded title", async () => {
     window.location.hash = "#/home";
     usePlayerStore.setState({ expanded: true });
     render(<Player />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
     fireEvent.click(screen.getByTitle("Open original post"));
     expect(window.location.hash).toBe("#/post/patreon/1/2");
     expect(usePlayerStore.getState().expanded).toBe(false);
   });
 
-  it("expands the player when the compact thumbnail is clicked", () => {
+  it("expands the player when the compact thumbnail is clicked", async () => {
     render(<Player />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
     const video = document.querySelector("video") as HTMLVideoElement;
     expect(video).not.toBeNull();
     fireEvent.click(video);
     expect(usePlayerStore.getState().expanded).toBe(true);
   });
 
-  it("hides and restores the player ui when the media is pressed", () => {
+  it("hides and restores the player ui when the media is pressed", async () => {
     usePlayerStore.setState({ expanded: true });
     render(<Player />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
 
     const toggle = screen.getByLabelText("Toggle player controls");
     expect(screen.getByTitle("Open original post")).toBeTruthy();

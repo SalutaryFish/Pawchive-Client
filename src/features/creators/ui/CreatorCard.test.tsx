@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -90,7 +90,7 @@ describe("content cards", () => {
     });
     wrapper(<PostCard post={post} />);
     expect(document.querySelector('[data-card-size="small"]')).toBeTruthy();
-    useAppStore.setState({ settings: DEFAULT_SETTINGS });
+    act(() => useAppStore.setState({ settings: DEFAULT_SETTINGS }));
   });
 
   it("renders post metadata and opens the post viewer", () => {
@@ -325,7 +325,7 @@ describe("content cards", () => {
     expect(
       screen.queryByRole("button", { name: "Play Sample post" }),
     ).not.toBeInTheDocument();
-    useAppStore.setState({ settings: DEFAULT_SETTINGS });
+    act(() => useAppStore.setState({ settings: DEFAULT_SETTINGS }));
   });
 
   it("hides the ASMR tag when source tags are hidden", () => {
@@ -347,7 +347,7 @@ describe("content cards", () => {
     wrapper(<CreatorCard creator={creator} />);
     expect(screen.queryByText("ASMR")).not.toBeInTheDocument();
     window.localStorage.removeItem("pawchive-creator-filter:patreon:42");
-    useAppStore.setState({ settings: DEFAULT_SETTINGS });
+    act(() => useAppStore.setState({ settings: DEFAULT_SETTINGS }));
   });
 
   it("marks posts that exceed the archive size limit", () => {

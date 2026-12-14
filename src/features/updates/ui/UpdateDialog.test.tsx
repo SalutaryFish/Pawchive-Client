@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../shared/lib/constants";
 import { api } from "../../../shared/api";
@@ -79,9 +79,9 @@ describe("UpdateDialog", () => {
     const { rerender } = render(<UpdateDialog />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    useAppStore.setState({
+    act(() => useAppStore.setState({
       updateInfo: { ...info, latestVersion: "1.0.4.1" },
-    });
+    }));
     rerender(<UpdateDialog />);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });

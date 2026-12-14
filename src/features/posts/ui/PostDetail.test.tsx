@@ -119,7 +119,7 @@ describe("post detail", () => {
     wrapper(<PostDetailPage service="fanbox" creatorId="7" postId="99" />);
     expect(await screen.findByText("Detailed post")).toBeInTheDocument();
     expect(screen.queryByText("Pixiv Fanbox")).not.toBeInTheDocument();
-    useAppStore.setState({ settings: DEFAULT_SETTINGS });
+    act(() => useAppStore.setState({ settings: DEFAULT_SETTINGS }));
   });
 
   it("explains how to import a post the archive does not have", async () => {
@@ -381,11 +381,11 @@ describe("post detail", () => {
     fetchSpy.mockRestore();
     clearPostFeeds();
     window.localStorage.removeItem("pawchive-creator-filter:fanbox:7");
-    useAppStore.setState({
+    act(() => useAppStore.setState({
       route: { name: "discover" },
       previousRoute: null,
       settings: DEFAULT_SETTINGS,
-    });
+    }));
   });
 
   it("loads the previous post from the first comic image", async () => {
@@ -502,11 +502,11 @@ describe("post detail", () => {
 
     fetchSpy.mockRestore();
     clearPostFeeds();
-    useAppStore.setState({
+    act(() => useAppStore.setState({
       route: { name: "discover" },
       previousRoute: null,
       settings: DEFAULT_SETTINGS,
-    });
+    }));
   });
 
   it("does not append the same prefetched post twice", async () => {
@@ -620,11 +620,11 @@ describe("post detail", () => {
 
     fetchSpy.mockRestore();
     clearPostFeeds();
-    useAppStore.setState({
+    act(() => useAppStore.setState({
       route: { name: "discover" },
       previousRoute: null,
       settings: DEFAULT_SETTINGS,
-    });
+    }));
   });
 
   it("prefetches newer posts after moving toward them", async () => {
@@ -746,11 +746,11 @@ describe("post detail", () => {
 
     fetchSpy.mockRestore();
     clearPostFeeds();
-    useAppStore.setState({
+    act(() => useAppStore.setState({
       route: { name: "discover" },
       previousRoute: null,
       settings: DEFAULT_SETTINGS,
-    });
+    }));
   });
 
   it("keeps the existing queue when a single attachment is played", async () => {
@@ -946,11 +946,11 @@ describe("post detail", () => {
       expect(useAppStore.getState().route).toMatchObject({ postId: "100" }),
     );
     expect(useAppStore.getState().previousRoute).toEqual(creatorRoute);
-    useAppStore.setState({
+    act(() => useAppStore.setState({
       route: { name: "discover" },
       previousRoute: null,
       activeTab: "discover",
-    });
+    }));
   });
 
   it("skips posts hidden by the creator filter when navigating", async () => {

@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueueItem } from "../../../shared/types";
 import { useMediaSession } from "./useMediaSession";
@@ -98,7 +98,7 @@ describe("media session controls", () => {
     const session = navigator.mediaSession as MediaSession;
     expect(session.playbackState).toBe("playing");
 
-    usePlayerStore.setState({ playing: false });
+    act(() => usePlayerStore.setState({ playing: false }));
     rerender();
     expect(session.playbackState).toBe("paused");
   });

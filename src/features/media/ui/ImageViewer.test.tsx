@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useAppStore } from "../../../app/store";
 import { api } from "../../../shared/api";
@@ -43,11 +43,11 @@ describe("image viewer comic mode", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
-    useAppStore.setState({ settings: DEFAULT_SETTINGS });
+    act(() => useAppStore.setState({ settings: DEFAULT_SETTINGS }));
     clearImagePrefetchCache();
   });
 
-  it("leaves arrow keys to a dialog above the viewer", () => {
+  it("leaves arrow keys to a dialog above the viewer", async () => {
     const change = vi.fn();
     render(
       <>
@@ -62,6 +62,7 @@ describe("image viewer comic mode", () => {
         </Modal>
       </>,
     );
+    await screen.findByAltText("one.jpg");
     fireEvent.keyDown(screen.getByLabelText("Password"), { key: "ArrowRight" });
     expect(change).not.toHaveBeenCalled();
   });
@@ -139,23 +140,25 @@ describe("image viewer comic mode", () => {
     ]);
   });
 
-  it("prefetches through the media cache when caching is enabled", () => {
+  it("prefetches through the media cache when caching is enabled", async () => {
     useAppStore.setState({
       settings: { ...DEFAULT_SETTINGS, cacheMedia: true },
     });
 
-    render(
-      <ImageViewer
-        images={[image("one.jpg"), image("two.jpg"), image("three.jpg")]}
-        index={0}
-        onIndexChange={() => undefined}
-        onClose={() => undefined}
-        comicMode
-        onToggleComicMode={() => undefined}
-        onNextPost={() => undefined}
-        prefetchCount={2}
-      />,
-    );
+    await act(async () => {
+      render(
+        <ImageViewer
+          images={[image("one.jpg"), image("two.jpg"), image("three.jpg")]}
+          index={0}
+          onIndexChange={() => undefined}
+          onClose={() => undefined}
+          comicMode
+          onToggleComicMode={() => undefined}
+          onNextPost={() => undefined}
+          prefetchCount={2}
+        />,
+      );
+    });
 
     expect(api.cacheMedia).toHaveBeenCalledWith("https://example.com/two.jpg");
     expect(api.cacheMedia).toHaveBeenCalledWith("https://example.com/three.jpg");

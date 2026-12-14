@@ -283,7 +283,7 @@ describe("creator profile", () => {
     expect(await screen.findByText("First post")).toBeInTheDocument();
     expect(screen.queryByText("Patreon")).not.toBeInTheDocument();
 
-    useAppStore.setState({ settings: DEFAULT_SETTINGS });
+    act(() => useAppStore.setState({ settings: DEFAULT_SETTINGS }));
   });
 
   it("keeps the oldest sort after reopening the creator", async () => {
@@ -592,7 +592,7 @@ describe("creator profile", () => {
     expect(await screen.findByText("Spoiler post")).toBeInTheDocument();
 
     window.localStorage.removeItem("pawchive-creator-filter:patreon:42");
-    useAppStore.setState({ settings: DEFAULT_SETTINGS });
+    act(() => useAppStore.setState({ settings: DEFAULT_SETTINGS }));
   });
 
   it("follows and overrides the main Hide unavailable setting", async () => {
