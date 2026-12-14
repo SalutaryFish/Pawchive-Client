@@ -1,3 +1,4 @@
+import { isDesktop } from "../../../shared/lib/platform";
 import { useState } from "react";
 import {
   CalendarClock,
@@ -25,6 +26,8 @@ import {
   updateSchedule,
   updateScheduleSettings,
   useDownloadSchedules,
+  wakeEnabled,
+  setWakeEnabled,
   type CreatorDownloadSchedule,
   type CreatorScheduleFrequency,
 } from "../model/downloadSchedules";
@@ -58,6 +61,7 @@ export function DownloadSchedules({
 }) {
   const toast = useAppStore((state) => state.toast);
   const schedules = useDownloadSchedules();
+  const [wake, setWake] = useState(wakeEnabled);
   const [confirmDelete, setConfirmDelete] =
     useState<CreatorDownloadSchedule | null>(null);
   const [editing, setEditing] = useState<CreatorDownloadSchedule | null>(null);
@@ -75,8 +79,8 @@ export function DownloadSchedules({
       title={editing ? "Schedule settings" : "Scheduled downloads"}
       description={
         editing
-          ? `${editing.creator.name} · runs while Pawchive is open.`
-          : "Creator downloads run while Pawchive is open."
+          ? editing.creator.name
+          : "Overdue downloads run the next time Pawchive opens."
       }
     >
       {editing ? (
@@ -92,6 +96,11 @@ export function DownloadSchedules({
         />
       ) : (
         <>
+          {isDesktop && <div className="mb-3">
+            <Toggle compact label="Reopen Pawchive for scheduled downloads" checked={wake}
+              description="After a normal quit, a timer stays running until the next download. Requires this login session. Reopen after restarting your computer."
+              onChange={value => { setWakeEnabled(value); setWake(wakeEnabled()); }} />
+          </div>}
           {schedules.length === 0 ? (
             <div className="rounded-xl border border-dashed border-line/70 px-4 py-8 text-center">
               <CalendarClock className="mx-auto h-5 w-5 text-accent/70" />

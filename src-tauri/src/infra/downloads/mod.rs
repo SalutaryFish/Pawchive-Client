@@ -4,6 +4,8 @@ pub(crate) use gate::DownloadGate;
 mod paths;
 mod planner;
 mod resume;
+#[cfg(desktop)]
+pub(crate) mod wake;
 mod worker;
 
 use paths::{download_folder, remove_if_inside, reserve_unique_path};

@@ -14,12 +14,18 @@ use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
+    if !infra::downloads::wake::should_start() {
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            #[cfg(desktop)]
+            infra::downloads::wake::disarm_previous(&data_dir);
             let documents_dir = app
                 .path()
                 .document_dir()
@@ -236,6 +242,7 @@ pub fn run() {
             commands::download_post,
             commands::download_playlist,
             commands::download_creator_posts,
+            commands::arm_download_wake,
             commands::pause_download,
             commands::prioritize_download,
             commands::download_concurrency,
@@ -271,6 +278,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Pawchive")
         .run(|app, event| {
+            #[cfg(desktop)]
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    if let Err(error) = infra::downloads::wake::on_exit(&state.app_data_dir) {
+                        tracing::warn!(%error,"could not start scheduled download timer");
+                    }
+                }
+            }
             if let tauri::RunEvent::Resumed = event {
                 // The runtime can emit Resumed before the setup callback has
                 // managed AppState. There is nothing to rebind yet in that case.

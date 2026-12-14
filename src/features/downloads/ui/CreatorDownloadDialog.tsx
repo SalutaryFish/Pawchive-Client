@@ -446,7 +446,7 @@ export function CreatorDownloadDialog({
         "Download scheduled",
         `${selectedCreator.name}: ${describeSchedule(
           schedule,
-        )}. Runs while Pawchive is open.`,
+        )}. Manage it in Downloads.`,
       );
       setScheduleOpen(false);
     } catch (error) {
@@ -668,7 +668,7 @@ export function CreatorDownloadDialog({
                     </p>
                     <p className="mt-0.5 text-[10px] leading-relaxed text-muted">
                       Uses the current media types, maximum, blacklist and
-                      skip settings. Runs while Pawchive is open.
+                      skip settings. Manage scheduled runs in Downloads.
                     </p>
                   </div>
                   <Button

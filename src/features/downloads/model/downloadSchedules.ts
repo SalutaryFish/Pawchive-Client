@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isDesktop } from "../../../shared/lib/platform";
 import { errorMessage, errorRetryable } from "../../../shared/lib/constants";
 import { api } from "../../../shared/api";
 import { useAppStore } from "../../../app/store";
@@ -421,10 +422,10 @@ export async function runCreatorDownloadSchedule(
       );
       return null;
     }
-    // Consume a pending retry before the first potentially mutating call.
-    if (schedule.scanRetryAt) {
+    // Claim a scheduled run before queuing so a normal quit cannot replay a partial batch.
+    if (schedule.scanRetryAt || trigger === "scheduled") {
       const current = loadSchedules().find((row) => row.id === schedule.id);
-      if (!current?.enabled || current.scanRetryAt !== schedule.scanRetryAt) {
+      if (!current?.enabled || current.nextRunAt !== schedule.nextRunAt || current.scanRetryAt !== schedule.scanRetryAt) {
         consumed = true;
         return null;
       }
@@ -465,6 +466,41 @@ export async function runCreatorDownloadSchedule(
   }
 }
 
+const WAKE_KEY = "pawchive-desktop-download-wake";
+
+export function wakeEnabled() {
+  try { return isDesktop && storage()?.getItem(WAKE_KEY) === "on"; }
+  catch { return false; }
+}
+
+export function nextWake(rows: CreatorDownloadSchedule[]) {
+  const enabled = rows.filter(row => row.enabled);
+  return enabled.length ? Math.ceil(Math.min(...enabled.map(row => row.scanRetryAt ?? row.nextRunAt)) / 1000) : null;
+}
+
+let armed: number | null = null;
+let wakeUpdate = Promise.resolve();
+function syncWake() {
+  if (!isDesktop) return;
+  const at = wakeEnabled() && !unsavedSchedules ? nextWake(loadSchedules()) : null;
+  if (at === armed) return;
+  armed = at;
+  wakeUpdate = wakeUpdate.then(() => api.armDownloadWake(at)).catch(() => {
+    armed = null;
+    useAppStore.getState().toast("error", "Could not update scheduled launch", "Keep Pawchive open for scheduled downloads.");
+  });
+}
+
+export function setWakeEnabled(enabled: boolean) {
+  if (!isDesktop) return;
+  try {
+    window.localStorage.setItem(WAKE_KEY, enabled ? "on" : "off");
+    syncWake();
+  } catch {
+    useAppStore.getState().toast("error", "Could not save scheduled launch");
+  }
+}
+
 /** Check enabled schedules once a minute while the app is open. */
 export function useDownloadScheduler(): void {
   const ready = useAppStore((state) => state.ready);
@@ -473,6 +509,7 @@ export function useDownloadScheduler(): void {
     let disposed = false;
     const tick = () => {
       if (disposed) return;
+      syncWake();
       const now = Date.now();
       for (const schedule of loadSchedules()) {
         if (schedule.enabled && (schedule.scanRetryAt ?? schedule.nextRunAt) <= now) {
@@ -481,6 +518,7 @@ export function useDownloadScheduler(): void {
       }
     };
     tick();
+    window.addEventListener(DOWNLOAD_SCHEDULES_EVENT, syncWake);
     // Mobile webviews can suspend timers for hours. A resume may deliver
     // several events in the same turn. runningSchedules guards the scan.
     const resume = () => {
@@ -492,6 +530,7 @@ export function useDownloadScheduler(): void {
     const timer = window.setInterval(tick, 60_000);
     return () => {
       disposed = true;
+      window.removeEventListener(DOWNLOAD_SCHEDULES_EVENT, syncWake);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("focus", resume);

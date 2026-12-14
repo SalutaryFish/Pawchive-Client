@@ -591,6 +591,11 @@ pub async fn download_creator_posts(
 }
 
 #[tauri::command]
+pub fn arm_download_wake(state: State<'_, AppState>, at: Option<i64>) -> AppResult<()> {
+    DownloadService::new(st(&state)).arm_wake(at)
+}
+
+#[tauri::command]
 pub async fn pause_download(state: State<'_, AppState>, id: String) -> AppResult<()> {
     DownloadService::new(st(&state)).pause(&id).await
 }

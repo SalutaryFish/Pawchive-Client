@@ -56,6 +56,18 @@ impl DownloadService {
         crate::infra::downloads::download_creator_posts(&self.state, app, request).await
     }
 
+    pub(crate) fn arm_wake(&self, at: Option<i64>) -> AppResult<()> {
+        #[cfg(desktop)]
+        return crate::infra::downloads::wake::arm(at);
+        #[cfg(mobile)]
+        {
+            let _ = at;
+            Err(AppError::Unavailable(
+                "Scheduled launch requires desktop".into(),
+            ))
+        }
+    }
+
     pub(crate) async fn pause(&self, id: &str) -> AppResult<()> {
         crate::infra::downloads::pause(&self.state, id).await
     }

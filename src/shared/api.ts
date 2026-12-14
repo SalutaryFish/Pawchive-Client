@@ -363,6 +363,7 @@ export const api = {
     call<CreatorDownloadResult>("download_creator_posts", { request }),
   downloadPlaylist: (playlistId: number) =>
     call<number>("download_playlist", { playlistId }),
+  armDownloadWake: (at: number | null) => call<void>("arm_download_wake", { at }),
   pauseDownload: (id: string) => call<void>("pause_download", { id }),
   prioritizeDownload: (id: string) => call<void>("prioritize_download", { id }),
   downloadConcurrency: (limit?: number) => call<number>("download_concurrency", { limit }),

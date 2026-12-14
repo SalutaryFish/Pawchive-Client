@@ -15,6 +15,9 @@ import {
   updateSchedule,
   updateScheduleSettings,
   useDownloadScheduler,
+  nextWake,
+  setWakeEnabled,
+  saveSchedules,
 } from "./downloadSchedules";
 import type { CreatorDownloadFilters } from "./creatorDownload";
 
@@ -55,6 +58,22 @@ describe("creator download schedules", () => {
     window.localStorage.clear();
     useAppStore.setState({ toasts: [] });
     vi.restoreAllMocks();
+  });
+
+  it("only arms the earliest enabled timer by explicit desktop opt-in", async () => {
+    const arm = vi.spyOn(api, "armDownloadWake").mockResolvedValue(undefined);
+    const row = createCreatorDownloadSchedule({
+      creator: { service: "patreon", id: "42", name: "Ada" },
+      frequency: "daily", time: "08:00", weekday: 1, filters,
+    });
+    expect(nextWake([{ ...row, enabled: false }])).toBeNull();
+    expect(nextWake([row, { ...row, scanRetryAt: 12500 }])).toBe(13);
+    saveSchedules([row]);
+    expect(arm).not.toHaveBeenCalled();
+    setWakeEnabled(true);
+    await vi.waitFor(() => expect(arm).toHaveBeenCalledWith(Math.ceil(row.nextRunAt / 1000)));
+    setWakeEnabled(false);
+    await vi.waitFor(() => expect(arm).toHaveBeenLastCalledWith(null));
   });
 
   it("computes daily and weekly next runs in local time", () => {
