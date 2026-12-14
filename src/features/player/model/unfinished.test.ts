@@ -17,6 +17,15 @@ it("keeps one unfinished entry and drops completed or signed media", () => {
   saveUnfinished({...item, url: item.url + "?signature=secret"}, 20, 60);
   expect(readUnfinished()).toEqual([]);
 });
+it("limits the unfinished shelf and ignores damaged records", () => {
+  for (let i = 0; i < 25; i++) {
+    saveUnfinished({ ...item, id: String(i), filePath: i + ".mp4" }, 20, 90);
+  }
+  expect(readUnfinished()).toHaveLength(20);
+  expect(readUnfinished()[0].item.id).toBe("24");
+  localStorage.setItem("pawchive-unfinished-v1", "[null]");
+  expect(readUnfinished()).toEqual([]);
+});
 it("supports WebKit picture-in-picture and returning inline", async () => {
   const video = Object.assign(document.createElement("video"), {
     webkitSupportsPresentationMode: () => true,

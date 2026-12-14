@@ -1,4 +1,8 @@
-import { acknowledgeFavorite, hasFavoriteUpdate } from "../model/favoriteUpdates";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../../shared/api";
+import { useInView } from "../../../shared/lib/useInView";
+import { queryKeys } from "../../../shared/query/keys";
+import { acknowledgeFavorite, hasFavoriteUpdate, previousFavoriteUpdate } from "../model/favoriteUpdates";
 import { memo, useEffect } from "react";
 import { Users } from "lucide-react";
 import { creatorNameLooksAsmr, loadCreatorFilter } from "../../../shared/lib/creatorFilters";
@@ -16,6 +20,26 @@ import {
   NotImportedBadge,
   ServiceBadge,
 } from "./CreatorVisuals";
+
+// Verify a change from the local index only when its card becomes visible.
+// A profile edit alone is not evidence of a new post.
+function FavoriteUpdate({ creator }: { creator: CreatorSummary }) {
+  const { ref, inView } = useInView<HTMLSpanElement>();
+  const previous = previousFavoriteUpdate(creator);
+  const latest = useQuery({
+    queryKey: queryKeys.favoriteUpdate(creator.service, creator.id, creator.updated),
+    queryFn: ({ signal }) => api.getCreatorPosts({
+      service: creator.service, creatorId: creator.id, offset: 0, sort: "newest", signal,
+    }),
+    enabled: inView,
+    retry: false,
+    staleTime: 300_000,
+    select: page => page.items.some(post => (post.added ?? post.published ?? 0) > previous),
+  });
+  return <span ref={ref} className="shrink-0">
+    <Badge tone="accent">{latest.data ? "New posts" : "Updated"}</Badge>
+  </span>;
+}
 
 export const CreatorCard = memo(function CreatorCard({
   creator,
@@ -36,9 +60,7 @@ function CreatorCardBody({ creator }: { creator: CreatorSummary }) {
   useEffect(() => {
     if (creator.is_favorite && !hasUpdates) acknowledgeFavorite(creator.service, creator.id, creator.updated);
   }, [creator, hasUpdates]);
-  const updateBadge = hasUpdates ? (
-    <Badge tone="accent" className="shrink-0">New updates</Badge>
-  ) : null;
+  const updateBadge = hasUpdates ? <FavoriteUpdate creator={creator} /> : null;
 
   const open = () =>
     navigate({
@@ -194,7 +216,7 @@ function CreatorCardBody({ creator }: { creator: CreatorSummary }) {
             </Badge>
           ) : null}
           {updateBadge}
-              {creator.ever_imported === false ? (
+          {creator.ever_imported === false ? (
             <NotImportedBadge creator className="shrink-0 px-1 py-0 text-[8px]" />
           ) : null}
           {creator.updated ? (

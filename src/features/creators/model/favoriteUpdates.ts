@@ -15,10 +15,13 @@ export function forgetFavorite(service: string, id: string) {
   try { localStorage.removeItem(key(service, id)); } catch { /* Optional marker. */ }
 }
 
+export function previousFavoriteUpdate(creator: CreatorSummary) {
+  try { return Number(localStorage.getItem(key(creator.service, creator.id))) || 0; }
+  catch { return 0; }
+}
+
 export function hasFavoriteUpdate(creator: CreatorSummary) {
   if (!creator.is_favorite || !creator.updated) return false;
-  try {
-    const previous = Number(localStorage.getItem(key(creator.service, creator.id)));
-    return previous > 0 && creator.updated > previous;
-  } catch { return false; }
+  const previous = previousFavoriteUpdate(creator);
+  return previous > 0 && creator.updated > previous;
 }

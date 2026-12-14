@@ -67,6 +67,15 @@ describe("search page", () => {
     );
   });
 
+  it("automatically continues beyond an empty filtered page", async () => {
+    vi.mocked(api.searchAll).mockImplementation(async ({offset}) => ({
+      posts: [], creators: [], offset: offset ?? 0, hasMore: !offset, query: "hidden", limitations: [],
+    }));
+    wrapper(<SearchPage query="hidden" />);
+    expect(await screen.findByText("No matching posts")).toBeInTheDocument();
+    expect(api.searchAll).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 }));
+  });
+
   it("offers a manual next page without claiming a fetch is pending", async () => {
     vi.mocked(api.searchAll).mockResolvedValue({
       posts: [], creators: [], offset: 0, hasMore: true, query: "empty", limitations: [],

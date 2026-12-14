@@ -1,4 +1,5 @@
 import type { QueueItem } from "../../../shared/types";
+import { isStoredQueueItem } from "./store";
 import { playbackProgressKey } from "./queue";
 
 const KEY = "pawchive-unfinished-v1";
@@ -24,9 +25,8 @@ export function readUnfinished(): Unfinished[] {
     if (!Array.isArray(rows)) return [];
     return rows.filter(({ item, saved, position, duration }) =>
       saved > Date.now() - 180 * 86400000 &&
-      typeof item?.filePath === "string" && typeof item.creatorId === "string" &&
-      typeof item.service === "string" && stable(item.url) &&
-      ["audio", "video"].includes(item.mediaKind) && position > 5 && position < duration - 8
+      isStoredQueueItem(item) && stable(item.url) && !item.artwork && !item.downloadUrl &&
+      Number.isFinite(position) && Number.isFinite(duration) && position > 5 && position < duration - 8
     ).slice(0, 20);
   } catch { return []; }
 }

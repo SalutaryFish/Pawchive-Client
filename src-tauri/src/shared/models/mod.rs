@@ -27,6 +27,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mixed_page_accepts_numeric_post_ids_and_pagination() {
+        let posts: Vec<Post> = serde_json::from_value(serde_json::json!([
+            {"id": 42, "user": 22, "prev": "0041", "next": 43, "content": null},
+            {"id": "43", "user": "22", "prev": 42, "next": null}
+        ]))
+        .unwrap();
+        assert_eq!(posts[0].user, "22");
+        assert_eq!(posts[0].prev.as_deref(), Some("0041"));
+        assert_eq!(posts[0].next.as_ref(), Some(&posts[1].id));
+        assert_eq!(posts[1].prev.as_ref(), Some(&posts[0].id));
+        assert!(posts[1].next.is_none());
+    }
+
+    #[test]
     fn profile_accepts_numeric_and_legacy_identifiers() {
         let profile: CreatorProfile =
             serde_json::from_str(include_str!("fixtures/profile.json")).unwrap();

@@ -13,6 +13,7 @@ import { usePlayerStore } from "../../player/model/store";
 import { DEFAULT_SETTINGS } from "../../../shared/lib/constants";
 import { saveCreatorFilter } from "../../../shared/lib/creatorFilters";
 import { useAppStore } from "../../../app/store";
+import { acknowledgeFavorite, forgetFavorite } from "../model/favoriteUpdates";
 import { CreatorCard } from "./CreatorCard";
 import { PostCard } from "../../posts/ui/PostCard";
 
@@ -57,6 +58,21 @@ afterEach(() => {
 });
 
 describe("content cards", () => {
+  it("checks changed favorites before announcing new posts", async () => {
+    acknowledgeFavorite(creator.service, creator.id, 1699999999);
+    const check = vi.spyOn(api, "getCreatorPosts").mockResolvedValue({
+      items: [{ ...post, service: creator.service, user: creator.id, added: 1700000000 }],
+      offset: 0, hasMore: false,
+    });
+    try {
+      wrapper(<CreatorCard creator={{ ...creator, is_favorite: true }} />);
+      expect(await screen.findByText("New posts")).toBeInTheDocument();
+      expect(check).toHaveBeenCalledTimes(1);
+    } finally {
+      forgetFavorite(creator.service, creator.id);
+    }
+  });
+
   it("renders creator metadata and opens the profile", () => {
     useAppStore.setState({
       settings: { ...DEFAULT_SETTINGS, postCardSize: "small" },

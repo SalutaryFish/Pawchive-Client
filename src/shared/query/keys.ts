@@ -48,6 +48,8 @@ export const queryKeys = {
   creatorSimilar: (service: string, creatorId: string) =>
     ["creator-similar", service, creatorId] as const,
   creatorSimilarAll: () => ["creator-similar"] as const,
+  favoriteUpdate: (service: string, id: string, updated?: number | null) =>
+    ["creator-posts", service, id, "favorite-update", updated] as const,
   creatorPosts: (
     service: string,
     creatorId: string,
