@@ -19,16 +19,7 @@ pub(crate) fn write(path: &Path, bundle: &SettingsBundle) -> AppResult<()> {
     let temp = parent.join(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4()));
     let bytes = serde_json::to_vec_pretty(bundle)?;
     std::fs::write(&temp, bytes)?;
-    if let Err(first) = std::fs::rename(&temp, path) {
-        // Windows does not replace an existing destination with rename.
-        let _ = std::fs::remove_file(path);
-        if let Err(second) = std::fs::rename(&temp, path) {
-            let _ = std::fs::remove_file(&temp);
-            tracing::warn!(%first, %second, "could not replace the settings backup");
-            return Err(second.into());
-        }
-    }
-    Ok(())
+    super::files::publish(&temp, path)
 }
 
 /// Mobile exports have no save dialog, so they land in the app's documents

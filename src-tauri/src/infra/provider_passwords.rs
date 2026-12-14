@@ -123,12 +123,7 @@ impl ProviderPasswords {
         }
         #[cfg(not(unix))]
         std::fs::write(&temp, bytes)?;
-        if std::fs::rename(&temp, path).is_err() {
-            // Windows does not replace an existing destination with rename.
-            let _ = std::fs::remove_file(path);
-            std::fs::rename(&temp, path)?;
-        }
-        Ok(())
+        super::files::publish(&temp, path)
     }
 }
 

@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep the previous backup, account or password file if replacing it fails.
 - Account login and logout now keep the in-memory session consistent when the
   saved session cannot be written or removed, preventing an old account from
   returning after a failed logout.

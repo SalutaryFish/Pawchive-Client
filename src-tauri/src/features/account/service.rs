@@ -40,15 +40,7 @@ fn save_account(state: &AppState, session: &AccountSession) -> AppResult<()> {
     }
     #[cfg(not(unix))]
     std::fs::write(&temp, raw)?;
-    if std::fs::rename(&temp, &path).is_err() {
-        // Windows does not replace an existing destination with rename.
-        let _ = std::fs::remove_file(&path);
-        if let Err(error) = std::fs::rename(&temp, &path) {
-            let _ = std::fs::remove_file(&temp);
-            return Err(error.into());
-        }
-    }
-    Ok(())
+    crate::infra::files::publish(&temp, &path)
 }
 
 /// Pawchive account login, session and favorite synchronization.

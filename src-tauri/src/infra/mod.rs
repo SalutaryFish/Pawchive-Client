@@ -1,4 +1,5 @@
 pub(crate) mod downloads;
+pub(crate) mod files;
 pub(crate) mod local_http;
 pub(crate) mod media;
 pub(crate) mod media_cache;
