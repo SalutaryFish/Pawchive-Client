@@ -55,6 +55,32 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.sha }}
 
+      - name: Check Android release signing configuration
+        # Keep keystore material confined to the signing step below.
+        env:
+          HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          HAS_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            flag="HAS_$name"
+            if [[ "${!flag}" != true ]]; then
+              echo "::error::Missing $name. See docs/ANDROID.md."
+              missing=1
+            fi
+          done
+          expected=${ANDROID_CERT_SHA256//:/}
+          if [[ ! "$expected" =~ ^[a-fA-F0-9]{64}$ ]]; then
+            echo "::error::Missing or invalid ANDROID_CERT_SHA256. See docs/ANDROID.md."
+            missing=1
+          fi
+          exit "$missing"
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22

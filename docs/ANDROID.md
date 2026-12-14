@@ -161,8 +161,10 @@ GitHub Actions secrets from the same backed-up release key on every run.
 - Set the Actions **variable** `ANDROID_CERT_SHA256` to the certificate SHA-256
   digest reported by `keytool -list -v` for that alias. Colons are optional.
 
-The workflow verifies the certificate of each APK and stops on missing
-credentials or a mismatch. Keep the private key outside the repository.
+The Android job checks for all four secrets and a valid fingerprint format
+before installing build tools. This check only receives presence flags for
+the secrets. After building, the signing step verifies the certificate of
+each APK and stops on a mismatch. Keep the private key outside the repository.
 Do not generate a replacement for each release.
 
 For local testing, sign with the Android debug keystore (created automatically
