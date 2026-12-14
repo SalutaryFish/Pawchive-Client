@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Load secondary screens on demand to reduce the initial JavaScript bundle.
 - Refresh the creator and post link when adding the same file from a
   different post.
 - Stop stalled FFmpeg discovery and metadata probes on timeout or

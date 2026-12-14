@@ -1,12 +1,38 @@
-import { CreatorsPage, CreatorProfilePage } from "../../features/creators";
-import { DownloadsPage } from "../../features/downloads";
+import { lazy, Suspense } from "react";
 import { HomePage, PlaylistPage } from "../../features/playlists";
-import { DiscoverPage, PostDetailPage } from "../../features/posts";
-import { SearchPage } from "../../features/search";
-import { SettingsPage } from "../../features/settings";
 import type { Route } from "../../shared/types";
 
+const CreatorsPage = lazy(() =>
+  import("../../features/creators").then(({ CreatorsPage }) => ({ default: CreatorsPage })),
+);
+const CreatorProfilePage = lazy(() =>
+  import("../../features/creators").then(({ CreatorProfilePage }) => ({ default: CreatorProfilePage })),
+);
+const DiscoverPage = lazy(() =>
+  import("../../features/posts").then(({ DiscoverPage }) => ({ default: DiscoverPage })),
+);
+const PostDetailPage = lazy(() =>
+  import("../../features/posts").then(({ PostDetailPage }) => ({ default: PostDetailPage })),
+);
+const DownloadsPage = lazy(() =>
+  import("../../features/downloads").then(({ DownloadsPage }) => ({ default: DownloadsPage })),
+);
+const SearchPage = lazy(() =>
+  import("../../features/search").then(({ SearchPage }) => ({ default: SearchPage })),
+);
+const SettingsPage = lazy(() =>
+  import("../../features/settings").then(({ SettingsPage }) => ({ default: SettingsPage })),
+);
+
 export function RoutePage({ route }: { route: Route }) {
+  return (
+    <Suspense fallback={<p role="status" className="py-6 text-center text-muted">Loading…</p>}>
+      <PageContent route={route} />
+    </Suspense>
+  );
+}
+
+function PageContent({ route }: { route: Route }) {
   switch (route.name) {
     case "home":
       return <HomePage />;
