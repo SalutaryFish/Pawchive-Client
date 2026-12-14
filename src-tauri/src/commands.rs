@@ -695,11 +695,7 @@ pub async fn forget_provider_password(state: State<'_, AppState>, url: String) -
     let cache_state = st.clone();
     let key = crate::infra::providers::password_key(&url)
         .ok_or_else(|| AppError::Validation("this link does not use a provider password".into()))?;
-    blocking(move || {
-        st.passwords.remove(&key);
-        Ok(())
-    })
-    .await?;
+    blocking(move || st.passwords.forget(&key)).await?;
     cache_state.remote.clear_nextcloud_cache(&url).await;
     Ok(())
 }

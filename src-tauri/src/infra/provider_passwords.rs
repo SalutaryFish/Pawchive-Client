@@ -66,37 +66,42 @@ impl ProviderPasswords {
         if password.len() > 2_048 {
             return Err(AppError::Validation("the link password is too long".into()));
         }
-        if let Ok(mut session) = self.session.lock() {
-            session.insert(key.to_string(), password.to_string());
-        }
-        let mut remembered = self
-            .remembered
-            .lock()
-            .map_err(|_| AppError::Internal("provider password store is poisoned".into()))?;
-        let changed = if remember {
-            let changed = remembered.get(key).map(String::as_str) != Some(password);
-            remembered.insert(key.to_string(), password.to_string());
-            changed
-        } else {
-            remembered.remove(key).is_some()
-        };
-        if changed {
-            self.persist(&remembered)?;
-        }
-        Ok(())
+        self.update(key, Some(password), remember)
     }
 
+    pub fn forget(&self, key: &str) -> AppResult<()> {
+        self.update(key, None, false)
+    }
+
+    /// Resolver invalidation is best effort. Explicit user requests use
+    /// forget so persistence failures reach the caller.
     pub fn remove(&self, key: &str) {
-        if let Ok(mut session) = self.session.lock() {
+        if let Err(error) = self.forget(key) {
+            tracing::warn!(%error, "could not update provider password store");
+        }
+    }
+
+    fn update(&self, key: &str, password: Option<&str>, remember: bool) -> AppResult<()> {
+        let poisoned = |_| AppError::Internal("provider password store is poisoned".into());
+        let mut session = self.session.lock().map_err(poisoned)?;
+        let mut remembered = self.remembered.lock().map_err(poisoned)?;
+        let saved = password.filter(|_| remember);
+        if remembered.get(key).map(String::as_str) != saved {
+            let mut next = remembered.clone();
+            if let Some(value) = saved {
+                next.insert(key.to_owned(), value.to_owned());
+            } else {
+                next.remove(key);
+            }
+            self.persist(&next)?;
+            *remembered = next;
+        }
+        if let Some(value) = password {
+            session.insert(key.to_owned(), value.to_owned());
+        } else {
             session.remove(key);
         }
-        if let Ok(mut remembered) = self.remembered.lock() {
-            if remembered.remove(key).is_some() {
-                if let Err(error) = self.persist(&remembered) {
-                    tracing::warn!(%error, "could not update provider password store");
-                }
-            }
-        }
+        Ok(())
     }
 
     fn persist(&self, entries: &HashMap<String, String>) -> AppResult<()> {
@@ -140,6 +145,40 @@ mod tests {
         assert_eq!(store.get("mega:abc").as_deref(), Some("second"));
         store.remove("mega:abc");
         assert_eq!(store.get("mega:abc"), None);
+    }
+
+    #[test]
+    fn retries_persistence_after_a_failed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("passwords.json");
+        let store = ProviderPasswords::load(path.clone());
+        std::fs::create_dir(&path).unwrap();
+        assert!(store.set("example", "test", true).is_err());
+        assert!(store.set("example", "test", true).is_err());
+        assert_eq!(store.get("example"), None);
+        std::fs::remove_dir(&path).unwrap();
+        store.set("example", "test", true).unwrap();
+        assert_eq!(
+            ProviderPasswords::load(path).get("example").as_deref(),
+            Some("test")
+        );
+    }
+
+    #[test]
+    fn failed_forget_can_be_retried() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("passwords.json");
+        let store = ProviderPasswords::load(path.clone());
+        store.set("example", "test", true).unwrap();
+        let saved = dir.path().join("saved.json");
+        std::fs::rename(&path, &saved).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(store.forget("example").is_err());
+        assert_eq!(store.get("example").as_deref(), Some("test"));
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::rename(saved, &path).unwrap();
+        store.forget("example").unwrap();
+        assert_eq!(ProviderPasswords::load(path).get("example"), None);
     }
 
     #[test]
