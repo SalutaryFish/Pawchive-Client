@@ -768,4 +768,21 @@ describe("player", () => {
       buffered: 0,
     });
   });
+
+  it("keeps a new save when a stale resume read completes", async () => {
+    let finish!: () => void;
+    const filePath = "aa/bb/clip.mp4";
+    vi.mocked(api.getProgress).mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ filePath, position: 20, duration: 120, updatedAt: 1 });
+    }));
+    render(<Player />);
+    const video = document.querySelector("video")!;
+    await waitFor(() => expect(video.src).toBe(item.url));
+    fireEvent.loadedMetadata(video);
+    Object.defineProperty(video, "readyState", { configurable: true, value: 2 });
+    video.currentTime = 48;
+    window.dispatchEvent(new Event("pawchive:save-progress"));
+    await act(async () => finish());
+    expect(video.currentTime).toBe(48);
+  });
 });

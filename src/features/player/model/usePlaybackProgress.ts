@@ -37,12 +37,18 @@ export function usePlaybackProgress({
     const { resumePlayback } = useAppStore.getState().settings;
     if (!resumePlayback || progressKeys.length === 0) return;
 
+    const onSeek = () => {
+      cancelled = true;
+    };
+    window.addEventListener("pawchive:seek", onSeek);
     void (async () => {
       for (const key of progressKeys) {
-        const progress =
-          cachedProgress(key) ??
-          (await api.getProgress(key).catch(() => null));
-        if (cancelled) return;
+        let progress = cachedProgress(key);
+        if (!progress) {
+          progress = await api.getProgress(key).catch(() => null);
+          // A seek or save made while SQLite was reading takes precedence.
+          if (cancelled || cachedProgress(progressKeys[0]) || cachedProgress(key)) return;
+        }
         if (!progress) continue;
         rememberProgress(progress);
         if (progress.position <= 5) continue;
@@ -67,6 +73,7 @@ export function usePlaybackProgress({
     })();
 
     return () => {
+      window.removeEventListener("pawchive:seek", onSeek);
       cancelled = true;
     };
   }, [
