@@ -63,22 +63,16 @@ export function computeNextRun(
   weekday: number,
 ): number {
   const { hours, minutes } = parseTime(time);
-  const next = new Date(now);
-  next.setSeconds(0, 0);
-  next.setHours(hours, minutes, 0, 0);
-
-  if (frequency === "weekly") {
-    const target = Math.min(6, Math.max(0, Math.floor(weekday)));
-    let days = (target - next.getDay() + 7) % 7;
-    if (days === 0 && next.getTime() <= now) days = 7;
-    next.setDate(next.getDate() + days);
-    return next.getTime();
-  }
-
-  if (next.getTime() <= now) {
-    next.setDate(next.getDate() + 1);
-  }
-  return next.getTime();
+  const today = new Date(now);
+  const weekly = frequency === "weekly";
+  const target = Math.min(6, Math.max(0, Math.floor(weekday)));
+  const days = weekly ? (target - today.getDay() + 7) % 7 : 0;
+  // Construct each candidate from the original local time. An hour skipped
+  // by DST today must not shift the clock on a later calendar date.
+  const at = (offset: number) =>
+    new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset, hours, minutes).getTime();
+  const next = at(days);
+  return next > now ? next : at(days + (weekly ? 7 : 1));
 }
 
 function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {

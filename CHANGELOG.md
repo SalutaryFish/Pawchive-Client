@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep daily and weekly downloads at the selected local time after a daylight
+  saving gap.
 - Count duplicate feed entries toward the scan limit so repeated pages cannot
   keep a creator download running indefinitely.
 - Check embedded images for private hosts, embedded credentials and unsafe

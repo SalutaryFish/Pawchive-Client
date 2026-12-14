@@ -69,6 +69,21 @@ describe("creator download schedules", () => {
     expect(new Date(weekly).getDay()).toBe(5);
   });
 
+  it("keeps the requested clock time on the day after a spring gap", () => {
+    // Run with TZ=America/New_York to exercise the missing 02:30 on March 8.
+    const now = new Date(2026, 2, 8, 12).getTime();
+    const monday = new Date(2026, 2, 9, 2, 30).getTime();
+    expect(computeNextRun(now, "daily", "02:30", 1)).toBe(monday);
+    expect(computeNextRun(now, "weekly", "02:30", 1)).toBe(monday);
+  });
+
+  it("advances a Sunday at the exact run time across the year boundary", () => {
+    const now = new Date(2026, 11, 27, 9).getTime();
+    expect(computeNextRun(now, "weekly", "09:00", 0)).toBe(
+      new Date(2027, 0, 3, 9).getTime(),
+    );
+  });
+
   it("stores, updates and deletes schedules", () => {
     const schedule = createCreatorDownloadSchedule({
       creator: { service: "patreon", id: "42", name: "Ada" },
