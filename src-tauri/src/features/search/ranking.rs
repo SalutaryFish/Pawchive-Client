@@ -21,22 +21,23 @@ pub(crate) fn score(post: &PostSummary, lower: &str) -> i64 {
 }
 
 pub(crate) fn sort_results(posts: &mut [PostSummary], sort: &str, lower: &str) {
+    let date = |post: &PostSummary| post.published.or(post.added);
     match sort {
-        "oldest" => posts.sort_by_key(|post| post.published.unwrap_or(i64::MAX)),
+        "oldest" => posts.sort_by_key(|post| date(post).unwrap_or(i64::MAX)),
         "creator" => posts.sort_by(|a, b| {
             a.creator_name
                 .clone()
                 .unwrap_or_default()
                 .to_lowercase()
                 .cmp(&b.creator_name.clone().unwrap_or_default().to_lowercase())
-                .then_with(|| b.published.cmp(&a.published))
+                .then_with(|| date(b).cmp(&date(a)))
         }),
         "relevance" => posts.sort_by(|a, b| {
             score(b, lower)
                 .cmp(&score(a, lower))
-                .then_with(|| b.published.cmp(&a.published))
+                .then_with(|| date(b).cmp(&date(a)))
         }),
-        _ => posts.sort_by_key(|post| std::cmp::Reverse(post.published)),
+        _ => posts.sort_by_key(|post| std::cmp::Reverse(date(post))),
     }
 }
 
@@ -63,6 +64,21 @@ mod tests {
         sort_results(&mut posts, "relevance", "cat");
         assert_eq!(posts[0].title, "cat video");
         assert_eq!(posts[1].creator_name.as_deref(), Some("cat creator"));
+    }
+
+    #[test]
+    fn falls_back_to_added_dates() {
+        let mut added = post("new", "a", 0);
+        added.published = None;
+        added.added = Some(20);
+        let mut rows = [post("old", "a", 10), added];
+        for mode in ["newest", "creator", "relevance"] {
+            sort_results(&mut rows, mode, "");
+            assert_eq!(rows[0].title, "new");
+        }
+        rows[0].added = Some(1);
+        sort_results(&mut rows, "oldest", "");
+        assert_eq!(rows[0].title, "new");
     }
 
     #[test]
