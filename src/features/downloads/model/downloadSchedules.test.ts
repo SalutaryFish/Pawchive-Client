@@ -262,4 +262,24 @@ describe("creator download schedules", () => {
       schedule.nextRunAt, due.nextRunAt,
     ]);
   });
+
+  it("does not fire early when the old time passes after travelling west", () => {
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(new Date(2026, 5, 10, 6).getTime());
+      const schedule = createCreatorDownloadSchedule({
+        creator: { service: "patreon", id: "42", name: "Ada" },
+        filters, frequency: "daily", time: "09:00", weekday: 1,
+      });
+      const oldTime = schedule.nextRunAt - 3600000;
+      localStorage.setItem(DOWNLOAD_SCHEDULES_KEY, JSON.stringify([
+        { ...schedule, nextRunAt: oldTime },
+      ]));
+      expect(loadSchedules()[0].nextRunAt).toBe(schedule.nextRunAt);
+      clock.mockReturnValue(oldTime);
+      expect(loadSchedules()[0].nextRunAt).toBe(schedule.nextRunAt);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });

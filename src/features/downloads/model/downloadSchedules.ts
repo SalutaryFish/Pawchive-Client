@@ -105,8 +105,14 @@ function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {
     : 1;
   const now = Date.now();
   const anchor = raw.scheduledFrom ?? raw.lastRunAt ?? raw.createdAt;
-  const scheduledFrom = typeof anchor === "number" && Number.isFinite(anchor) ? anchor : now;
+  const scheduledFrom = typeof anchor === "number" && Number.isFinite(new Date(anchor).getTime())
+    ? anchor : now;
   const nextLocal = computeNextRun(scheduledFrom, frequency, time, weekday);
+  // Older rows do not record when their clock settings were edited. Keep
+  // overdue work and avoid introducing a spurious run based on an old edit.
+  const legacy = raw.scheduledFrom === undefined;
+  const keepSaved = typeof nextRunAt === "number" && Number.isFinite(nextRunAt) &&
+    (nextRunAt <= scheduledFrom || (legacy && (nextRunAt <= now || nextLocal < now)));
   return {
     id:
       typeof raw.id === "string" && raw.id
@@ -145,13 +151,8 @@ function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {
       typeof raw.lastRunAt === "number" && Number.isFinite(raw.lastRunAt)
         ? raw.lastRunAt
         : null,
-    scheduledFrom,
-    // Preserve overdue work. Recompute from a stable anchor, never "now",
-    // or a clock that moved forward could skip straight past today's run.
-    nextRunAt: typeof nextRunAt === "number" && Number.isFinite(nextRunAt)
-      && (nextRunAt <= now || (raw.scheduledFrom === undefined && nextLocal < now))
-      ? nextRunAt
-      : nextLocal,
+    ...(!legacy ? { scheduledFrom } : {}),
+    nextRunAt: keepSaved ? nextRunAt : nextLocal,
   };
 }
 
