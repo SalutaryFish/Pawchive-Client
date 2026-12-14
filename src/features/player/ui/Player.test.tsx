@@ -710,6 +710,9 @@ describe("player", () => {
     Object.defineProperty(video, "duration", { configurable: true, value: 90 });
     fireEvent.loadedMetadata(video);
     expect(usePlayerStore.getState().duration).toBe(0);
+    video.currentTime = 12;
+    act(() => usePlayerStore.getState().seek(2));
+    expect(video.currentTime).toBe(12);
     await act(async () => release(next.url));
     await waitFor(() => expect(video.src).toBe(next.url));
     Object.defineProperty(video, "currentSrc", { configurable: true, value: item.url });
@@ -719,6 +722,7 @@ describe("player", () => {
     expect(usePlayerStore.getState().duration).toBe(0);
     Object.defineProperty(video, "currentSrc", { configurable: true, value: next.url });
     fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(2);
     expect(usePlayerStore.getState().duration).toBe(90);
   });
 

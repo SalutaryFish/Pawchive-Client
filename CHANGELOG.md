@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Apply seeks during a track change to the incoming track.
 - Resume from the playback position when switching from HLS to a direct file.
 - Show when filtered search results need a manual next-page request.
 - Clarify that archive search sorts posts within each page.

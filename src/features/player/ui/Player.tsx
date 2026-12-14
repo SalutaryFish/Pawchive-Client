@@ -112,9 +112,11 @@ export function Player() {
     setError,
     setPlaying,
   });
+  const pendingSeek = useSeekEvent(videoRef, loadedItemRef);
   const { onLoadedMetadata, onLoadedData, onError, retry } = useMediaSource({
     item,
     videoRef,
+    pendingSeek,
     resumeRef,
     loadedItemRef,
     source,
@@ -247,8 +249,6 @@ export function Player() {
   }, [volume, speed, saveSettings]);
 
   useMediaSession(item);
-
-  useSeekEvent(videoRef);
 
   const forcePlayback = useCallback(() => {
     const video = videoRef.current;

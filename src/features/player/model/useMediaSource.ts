@@ -51,6 +51,7 @@ function triedFallbacks(
 export function useMediaSource({
   item,
   videoRef,
+  pendingSeek,
   resumeRef,
   loadedItemRef,
   source,
@@ -66,6 +67,7 @@ export function useMediaSource({
 }: {
   item: QueueItem | null;
   videoRef: RefObject<HTMLVideoElement | null>;
+  pendingSeek: RefObject<{ id: string; time: number } | null>;
   resumeRef: RefObject<number>;
   loadedItemRef: RefObject<string | null>;
   source: string | null;
@@ -230,12 +232,14 @@ export function useMediaSource({
     }
     const total = Number.isFinite(video.duration) ? video.duration : 0;
     setDuration(total);
-    const resume = resumeRef.current;
+    const seek = pendingSeek.current;
+    const explicit = seek?.id === item.id;
+    const resume = explicit ? seek.time : resumeRef.current;
+    pendingSeek.current = null;
     resumeRef.current = 0;
     if (
-      settings.resumePlayback &&
-      resume > 5 &&
-      (!total || resume < total - 8)
+      explicit ||
+      (settings.resumePlayback && resume > 5 && (!total || resume < total - 8))
     ) {
       try {
         video.currentTime = resume;
@@ -248,6 +252,7 @@ export function useMediaSource({
   }, [
     item,
     loadedItemRef,
+    pendingSeek,
     resumeRef,
     setDuration,
     setLoading,
