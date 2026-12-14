@@ -442,6 +442,21 @@ pub(crate) async fn prune_cache(
             total = total.saturating_sub(length);
         }
     }
+    media_server.set_cache_over_budget(total > max_bytes);
+}
+
+/// Collapse rapid view changes into one scan. Use the live limit so a user
+/// raising it while the file is playing never loses the cached copy.
+pub(crate) fn prune_after_release(state: AppState) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let limit = state
+            .settings()
+            .media_cache_size_mb
+            .max(64)
+            .saturating_mul(1024 * 1024);
+        prune_cache(&cache_dir(&state), limit, &state.media_server).await;
+    });
 }
 
 /// Remove abandoned temporary files left by an interrupted cache or transcode

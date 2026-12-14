@@ -52,7 +52,10 @@ impl MediaService {
         if urls.len() > 8 {
             return Err(AppError::Validation("too many active media views".into()));
         }
-        self.state.media_server.set_active_media(urls)
+        if self.state.media_server.set_active_media(urls)? {
+            crate::infra::media_cache::prune_after_release(self.state.clone());
+        }
+        Ok(())
     }
 
     /// Turn a provider link into a loopback URL the webview can play.

@@ -10,6 +10,7 @@ use crate::shared::error::{AppError, AppResult};
 use std::collections::HashMap;
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::fs::File;
@@ -103,6 +104,7 @@ fn prune_tokens(tokens: &mut HashMap<String, Registered>) {
 pub struct LocalMediaServer {
     base_url: Arc<std::sync::RwLock<String>>,
     tokens: Arc<Mutex<HashMap<String, Registered>>>,
+    cache_over_budget: Arc<AtomicBool>,
     /// Handle of the current accept task so a restart can stop the old one.
     accept_task: Arc<Mutex<Option<tauri::async_runtime::JoinHandle<()>>>>,
 }
@@ -112,6 +114,7 @@ impl LocalMediaServer {
         let server = Self {
             base_url: Arc::new(std::sync::RwLock::new(String::new())),
             tokens: Arc::new(Mutex::new(HashMap::new())),
+            cache_over_budget: Arc::default(),
             accept_task: Arc::new(Mutex::new(None)),
         };
         server.bind_listener()?;
@@ -243,9 +246,14 @@ impl LocalMediaServer {
         self.register(MediaSource::File(Arc::new(path.to_path_buf())))
     }
 
+    pub(crate) fn set_cache_over_budget(&self, over: bool) {
+        self.cache_over_budget.store(over, Ordering::Relaxed);
+    }
+
+    /// Returns true once per outstanding budget overrun when a file is released.
     /// Replace the live view snapshot. Only already-issued local URLs can
     /// match. No caller-supplied path ever reaches filesystem operations.
-    pub(crate) fn set_active_media(&self, urls: &[String]) -> AppResult<()> {
+    pub(crate) fn set_active_media(&self, urls: &[String]) -> AppResult<bool> {
         let base = self
             .base_url
             .read()
@@ -255,15 +263,19 @@ impl LocalMediaServer {
             .tokens
             .lock()
             .map_err(|_| AppError::Io("media registry unavailable".into()))?;
+        let mut released = false;
         for (token, entry) in tokens.iter_mut() {
+            let was_leased = entry.leased;
             entry.leased = urls
                 .iter()
                 .any(|url| url.strip_prefix(&prefix) == Some(token.as_str()));
             if entry.leased {
                 entry.awaiting_view = false;
+            } else if was_leased && matches!(entry.source, MediaSource::File(_)) {
+                released = true;
             }
         }
-        Ok(())
+        Ok(released && self.cache_over_budget.swap(false, Ordering::Relaxed))
     }
 
     /// Call under CACHE_FILES. Check all aliases and retire idle tokens in
@@ -303,6 +315,7 @@ impl LocalMediaServer {
         Self {
             base_url: Arc::new(std::sync::RwLock::new("http://127.0.0.1:0".into())),
             tokens: Arc::new(Mutex::new(HashMap::new())),
+            cache_over_budget: Arc::default(),
             accept_task: Arc::new(Mutex::new(None)),
         }
     }

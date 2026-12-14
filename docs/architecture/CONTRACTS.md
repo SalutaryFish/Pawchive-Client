@@ -45,7 +45,9 @@ loopback `urls`. Pausing retains a lease. Closing or replacing the source
 releases it. The server protects live HTTP file reads independently and
 reserves new URLs for up to 30 seconds while the views mount. Automatic
 pruning counts these bytes toward the limit and skips protected files.
-Clear and the next pruning pass can reclaim released files.
+When the previous pruning pass could not meet its target, releasing a file
+triggers a delayed recheck using the current cache limit. Clear still
+protects new links and active reads.
 
 `resolve_media` accepts an optional `refresh` boolean. When true it bypasses
 the short-lived provider metadata cache for that request. The player uses it

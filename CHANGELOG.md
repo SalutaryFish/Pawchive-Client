@@ -14,6 +14,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Retry cache pruning automatically after closing protected media.
 - Check overdue schedules immediately when returning to Pawchive.
 - Use the correct local time in backup filenames with long timezone names.
 - Retry a temporary scheduled scan failure once after 15 minutes. Never

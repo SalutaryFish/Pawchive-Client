@@ -875,6 +875,37 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn closing_a_view_retries_over_budget_pruning_without_another_write() {
+        use crate::infra::media_cache::{cache_dir, prune_cache};
+        let temp = tempfile::tempdir().unwrap();
+        let mut state = test_state(AppSettings {
+            media_cache_size_mb: 64,
+            ..AppSettings::default()
+        });
+        state.app_data_dir = temp.path().to_owned();
+        let dir = cache_dir(&state);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("movie.mp4");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(65 * 1024 * 1024)
+            .unwrap();
+        let url = state.media_server.url_for(&path);
+        let service = MediaService::new(state.clone());
+        service.set_active_media(&[url]).unwrap();
+        prune_cache(&dir, 64 * 1024 * 1024, &state.media_server).await;
+        assert!(path.exists());
+        service.set_active_media(&[]).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            while path.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("released file should be automatically evicted");
+    }
+
     #[test]
     fn keeps_visible_posts_in_the_page() {
         let state = test_state(AppSettings::default());
