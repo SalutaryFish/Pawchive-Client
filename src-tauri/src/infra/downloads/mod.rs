@@ -61,6 +61,7 @@ fn spawn_download(
     state: &AppState,
     app: &AppHandle,
     record: &DownloadRecord,
+    root: PathBuf,
     resolved: Option<ResolvedDownload>,
 ) {
     let token = Arc::new(CancellationToken::new());
@@ -72,7 +73,7 @@ fn spawn_download(
     let task_app = app.clone();
     let task_record = record.clone();
     tauri::async_runtime::spawn(async move {
-        run(task_state, task_app, task_record, token, resolved).await;
+        run(task_state, task_app, root, task_record, token, resolved).await;
     });
 }
 
@@ -172,7 +173,7 @@ pub async fn enqueue(
         return Err(error);
     }
 
-    spawn_download(state, app, &record, resolved);
+    spawn_download(state, app, &record, root, resolved);
     Ok(record)
 }
 
@@ -224,7 +225,7 @@ pub async fn retry(state: &AppState, app: &AppHandle, id: &str) -> AppResult<Dow
         }
     }
 
-    spawn_download(state, app, &record, None);
+    spawn_download(state, app, &record, root, None);
     Ok(record)
 }
 
@@ -527,6 +528,13 @@ mod tests {
             post_media_cache: Arc::new(Default::default()),
             account: Arc::new(RwLock::new(None)),
         };
+
+        let moved = tempfile::tempdir().unwrap();
+        state.settings.write().unwrap().download_dir = moved.path().to_string_lossy().into();
+        super::worker::remove_active_file(&state, dir.path(), &record).await;
+        assert!(!partial.exists());
+        state.settings.write().unwrap().download_dir.clear();
+        std::fs::write(&partial, b"half a file").unwrap();
 
         let paths = state.db.reset_stale_downloads().unwrap();
         assert_eq!(paths, vec![partial.to_string_lossy().to_string()]);

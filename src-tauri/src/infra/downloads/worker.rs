@@ -27,6 +27,7 @@ fn remove_worker_token(state: &AppState, id: &str, token: &Arc<CancellationToken
 pub(super) async fn run(
     state: AppState,
     app: AppHandle,
+    root: PathBuf,
     mut record: DownloadRecord,
     token: Arc<CancellationToken>,
     resolved: Option<ResolvedDownload>,
@@ -98,7 +99,7 @@ pub(super) async fn run(
             }
         }
         Ok(()) | Err(AppError::Cancelled) => {
-            remove_active_file(&state, &record).await;
+            remove_active_file(&state, &root, &record).await;
             let db = Arc::clone(&state.db);
             let id = record.id.clone();
             let total = record.total_bytes;
@@ -114,7 +115,7 @@ pub(super) async fn run(
             DownloadOutcome::Cancelled
         }
         Err(error) => {
-            remove_active_file(&state, &record).await;
+            remove_active_file(&state, &root, &record).await;
             finish_error(&state, &app, &record, &error.to_string()).await;
             DownloadOutcome::Failed
         }
@@ -128,7 +129,7 @@ pub(super) async fn run(
 
 /// Only remove the partial file while the download record still exists. If the
 /// user deleted the record, its filename may already have been reused.
-async fn remove_active_file(state: &AppState, record: &DownloadRecord) {
+pub(super) async fn remove_active_file(state: &AppState, root: &Path, record: &DownloadRecord) {
     let db = Arc::clone(&state.db);
     let id = record.id.clone();
     let exists = blocking(move || db.get_download(&id))
@@ -137,7 +138,7 @@ async fn remove_active_file(state: &AppState, record: &DownloadRecord) {
         .flatten()
         .is_some();
     if exists {
-        remove_if_inside(&state.download_dir(), Path::new(&record.file_path)).await;
+        remove_if_inside(root, Path::new(&record.file_path)).await;
     }
 }
 

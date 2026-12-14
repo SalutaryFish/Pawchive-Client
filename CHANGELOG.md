@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Clean up partial files in the original download folder after a settings
+  change.
 - Restart a single track when pressing Previous near the beginning.
 - Reject invalid playlist links that could open a different playlist.
 - Reject empty MEGA and Proton files before reporting a successful download.
