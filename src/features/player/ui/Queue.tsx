@@ -53,7 +53,7 @@ export function QueueList({ className }: { className?: string }) {
                 </span>
               </span>
             </button>
-            <div className="touch-visible flex items-center opacity-0 transition group-hover:opacity-100">
+            <div className="touch-visible flex items-center opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
               <IconButton
                 label="Move up"
                 icon={ChevronUp}

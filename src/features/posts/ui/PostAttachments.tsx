@@ -127,7 +127,7 @@ export function PostAttachments({
                 </span>
               </button>
               {!resolving && !unavailable && !blockedAttachment ? (
-                <div className="touch-visible absolute right-2 top-2 flex gap-1 opacity-0 transition group-hover:opacity-100">
+                <div className="touch-visible absolute right-2 top-2 flex gap-1 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
                   <IconButton
                     label={`Add ${attachment.name} to playlist`}
                     icon={ListPlus}
