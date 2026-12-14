@@ -679,6 +679,9 @@ describe("player", () => {
     );
     const video = document.querySelector("video");
     expect(video).not.toBeNull();
+    // The progress request and source resolution run independently. A real
+    // metadata event cannot belong to this item until its URL is installed.
+    await waitFor(() => expect(video?.src).toBe(item.url));
     Object.defineProperty(video, "duration", {
       configurable: true,
       value: 120,
