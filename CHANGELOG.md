@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Show when filtered search results need a manual next-page request.
 - Clarify that archive search sorts posts within each page.
 - Verify Android release APKs against the configured signing certificate
   before upload.

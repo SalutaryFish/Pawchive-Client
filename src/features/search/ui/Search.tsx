@@ -400,16 +400,14 @@ export function SearchPage({ query }: { query: string }) {
               {posts.length === 0 ? (
                 results.hasNextPage ? (
                   <div className="flex flex-col items-center gap-3 py-10 text-muted">
-                    <LoaderCircle className="h-5 w-5 animate-spin text-accent" />
-                    <p className="text-xs">
-                      No matches on this page. Loading the next page…
-                    </p>
+                    <p className="text-xs">No matches on this page.</p>
                     <Button
                       size="sm"
                       variant="secondary"
+                      disabled={results.isFetchingNextPage}
                       onClick={() => void results.fetchNextPage()}
                     >
-                      Load next page
+                      {results.isFetchingNextPage ? "Loading the next page…" : "Load next page"}
                     </Button>
                   </div>
                 ) : (

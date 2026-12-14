@@ -66,4 +66,13 @@ describe("search page", () => {
       expect.objectContaining({ query: "found", offset: 0 }),
     );
   });
+
+  it("offers a manual next page without claiming a fetch is pending", async () => {
+    vi.mocked(api.searchAll).mockResolvedValue({
+      posts: [], creators: [], offset: 0, hasMore: true, query: "empty", limitations: [],
+    });
+    wrapper(<SearchPage query="empty" />);
+    expect(await screen.findByText("Load next page")).toBeEnabled();
+    expect(screen.queryByText(/loading the next page/i)).not.toBeInTheDocument();
+  });
 });
