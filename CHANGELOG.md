@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Restore keyboard focus to the opener after closing a dialog with an auto-
+  focused field.
 - Let keyboard users activate playlist controls without opening the playlist.
 - Keep a slow-loading post from interrupting a newer Play selection.
 - Fall back to the remote preview when a local image can no longer be opened.

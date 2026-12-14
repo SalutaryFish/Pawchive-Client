@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Modal, Toggle } from "./ui";
 
@@ -53,5 +53,23 @@ describe("Modal", () => {
     rerender(dialogs(false));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(closeFirst).toHaveBeenCalledOnce();
+  });
+
+  it("returns focus to the opener after an auto-focused input unmounts", async () => {
+    const view = (open: boolean) => (
+      <>
+        <button>Launch</button>
+        <Modal open={open} title="Edit" onClose={vi.fn()}>
+          <input autoFocus />
+        </Modal>
+      </>
+    );
+    const { rerender } = render(view(false));
+    const opener = screen.getByText("Launch");
+    opener.focus();
+    rerender(view(true));
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    rerender(view(false));
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 });

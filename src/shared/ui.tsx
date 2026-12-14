@@ -11,6 +11,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
   forwardRef,
+  useState,
   useEffect,
   useRef,
 } from "react";
@@ -334,16 +335,7 @@ export function unlockBodyScroll(): void {
   }
 }
 
-export function Modal({
-  open,
-  onClose,
-  title,
-  description,
-  children,
-  footer,
-  wide,
-  extraWide,
-}: {
+type ModalProps = {
   open: boolean;
   onClose: () => void;
   title: string;
@@ -352,17 +344,27 @@ export function Modal({
   footer?: ReactNode;
   wide?: boolean;
   extraWide?: boolean;
-}) {
+};
+
+export function Modal({ open, ...props }: ModalProps) {
+  return open ? <OpenModal {...props} /> : null;
+}
+
+function OpenModal({
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  wide,
+  extraWide,
+}: Omit<ModalProps, "open">) {
+  // Capture the opener before React commits child autoFocus effects.
+  const [opener] = useState(() => document.activeElement);
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const previousFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!open) return;
-    previousFocus.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
     lockBodyScroll();
     const isTopDialog = () => topModalDialog() === ref.current;
     const onKey = (event: KeyboardEvent) => {
@@ -413,14 +415,14 @@ export function Modal({
       window.removeEventListener("keydown", onKey, true);
       window.clearTimeout(timer);
       unlockBodyScroll();
-      const target = previousFocus.current;
-      if (target?.isConnected) {
-        window.setTimeout(() => target.focus(), 0);
+      if (opener instanceof HTMLElement && opener.isConnected) {
+        window.setTimeout(() => {
+          const top = topModalDialog();
+          if (!top || top.contains(opener)) opener.focus();
+        }, 0);
       }
     };
-  }, [open]);
-
-  if (!open) return null;
+  }, [opener]);
   return createPortal(
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center overflow-x-hidden bg-black/65 p-5 backdrop-blur-sm animate-fade-in"
