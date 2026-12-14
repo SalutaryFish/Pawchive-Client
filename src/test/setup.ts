@@ -36,12 +36,10 @@ Object.defineProperty(HTMLMediaElement.prototype, "load", {
   value: vi.fn(),
 });
 
-if (!URL.createObjectURL) {
-  URL.createObjectURL = vi.fn(() => "blob:test");
-}
-if (!URL.revokeObjectURL) {
-  URL.revokeObjectURL = vi.fn();
-}
+// Node and jsdom expose different blob URL implementations. Keep the same
+// deterministic browser fixture across supported test runner versions.
+URL.createObjectURL = vi.fn(() => "blob:test");
+URL.revokeObjectURL = vi.fn();
 
 // jsdom can be configured without a usable storage area (opaque origin). The
 // app relies on localStorage for creator filters and player progress, so give

@@ -99,11 +99,11 @@ describe("post card media state", () => {
     const observe = vi.fn();
     vi.stubGlobal(
       "IntersectionObserver",
-      vi.fn().mockImplementation(() => ({
-        observe,
-        disconnect: vi.fn(),
-        unobserve: vi.fn(),
-      })),
+      class {
+        observe = observe;
+        disconnect = vi.fn();
+        unobserve = vi.fn();
+      },
     );
     try {
       renderCard(basePost);
@@ -117,11 +117,11 @@ describe("post card media state", () => {
     const observe = vi.fn();
     vi.stubGlobal(
       "IntersectionObserver",
-      vi.fn().mockImplementation(() => ({
-        observe,
-        disconnect: vi.fn(),
-        unobserve: vi.fn(),
-      })),
+      class {
+        observe = observe;
+        disconnect = vi.fn();
+        unobserve = vi.fn();
+      },
     );
     try {
       renderCard({ ...basePost, attachmentCount: 1, mediaKinds: [] }, true);
@@ -135,10 +135,14 @@ describe("post card media state", () => {
     let callback: IntersectionObserverCallback | undefined;
     vi.stubGlobal(
       "IntersectionObserver",
-      vi.fn().mockImplementation((next: IntersectionObserverCallback) => {
-        callback = next;
-        return { observe: vi.fn(), disconnect: vi.fn(), unobserve: vi.fn() };
-      }),
+      class {
+        constructor(next: IntersectionObserverCallback) {
+          callback = next;
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+        unobserve = vi.fn();
+      },
     );
     vi.mocked(api.getPostSummary).mockResolvedValue({
       ...basePost,
@@ -176,10 +180,14 @@ describe("post card media state", () => {
     let callback: IntersectionObserverCallback | undefined;
     vi.stubGlobal(
       "IntersectionObserver",
-      vi.fn().mockImplementation((next: IntersectionObserverCallback) => {
-        callback = next;
-        return { observe: vi.fn(), disconnect: vi.fn(), unobserve: vi.fn() };
-      }),
+      class {
+        constructor(next: IntersectionObserverCallback) {
+          callback = next;
+        }
+        observe = vi.fn();
+        disconnect = vi.fn();
+        unobserve = vi.fn();
+      },
     );
     vi.mocked(api.getPostSummary).mockResolvedValue({
       ...basePost,
