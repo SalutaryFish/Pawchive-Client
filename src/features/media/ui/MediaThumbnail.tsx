@@ -41,6 +41,7 @@ export const MediaThumbnail = memo(function MediaThumbnail({
   const [videoInView, setVideoInView] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
+  const generation = useRef<symbol | null>(null);
   const localRetry = useRef(false);
 
   useEffect(() => {
@@ -51,6 +52,8 @@ export const MediaThumbnail = memo(function MediaThumbnail({
       setLocalState("idle");
       return;
     }
+    setLocalUrl(null);
+    generation.current = Symbol();
     setLocalState("loading");
     void api
       .localMediaUrl(localPath)
@@ -66,19 +69,26 @@ export const MediaThumbnail = memo(function MediaThumbnail({
       });
     return () => {
       cancelled = true;
+      generation.current = null;
     };
   }, [localPath]);
 
   const retryLocalUrl = () => {
     if (!localPath || localRetry.current) return false;
+    const request = generation.current;
     localRetry.current = true;
     void api
       .localMediaUrl(localPath, { fresh: true })
       .then((url) => {
+        if (generation.current !== request) return;
         setLocalUrl(url);
         setLocalState("ready");
       })
-      .catch(() => setLocalState("failed"));
+      .catch(() => {
+        if (generation.current !== request) return;
+        setLocalUrl(null);
+        setLocalState("failed");
+      });
     return true;
   };
 
