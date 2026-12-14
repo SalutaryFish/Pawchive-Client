@@ -6,6 +6,8 @@
 export const queryKeys = {
   account: () => ["account"] as const,
   canTranscode: () => ["can-transcode"] as const,
+  downloadConcurrency: () => ["download-concurrency"] as const,
+  offlineLibrary: () => ["downloads", "offline"] as const,
   downloads: () => ["downloads"] as const,
   playlists: () => ["playlists"] as const,
   playlist: (playlistId: number) => ["playlist", playlistId] as const,

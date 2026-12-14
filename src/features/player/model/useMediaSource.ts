@@ -121,6 +121,11 @@ export function useMediaSource({
     videoRef.current?.pause();
 
     const loadRemote = () => {
+      if (item.offlineOnly) {
+        setLoading(false);
+        setError("The downloaded file is missing or cannot be opened offline.");
+        return;
+      }
       // MEGA links are encrypted pages, while Drive, Dropbox and GoFile hide
       // the direct file behind provider-specific APIs. The backend resolves
       // them and returns a loopback URL with the same HTTP Range support as
@@ -288,6 +293,10 @@ export function useMediaSource({
     };
 
     if (action.type === "ignore") return;
+    if (item?.offlineOnly && action.type !== "local") {
+      fail("The local file cannot be played offline.");
+      return;
+    }
     if (action.type === "fail") {
       fail(action.message);
       return;

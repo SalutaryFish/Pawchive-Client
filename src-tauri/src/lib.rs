@@ -143,6 +143,10 @@ pub fn run() {
                 .saturating_mul(1024 * 1024)
                 .max(64 * 1024 * 1024);
 
+            let download_limit = db
+                .get_raw_setting("parallel_downloads")?
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(1);
             app.manage(AppState {
                 db: Arc::new(db),
                 api,
@@ -150,7 +154,7 @@ pub fn run() {
                 settings: Arc::new(RwLock::new(settings)),
                 cancellations: Arc::new(Mutex::new(Default::default())),
                 downloads: Arc::new(Mutex::new(Default::default())),
-                download_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+                download_gate: Arc::new(crate::infra::downloads::DownloadGate::new(download_limit)),
                 http,
                 mega,
                 proton,
@@ -232,6 +236,9 @@ pub fn run() {
             commands::download_post,
             commands::download_playlist,
             commands::download_creator_posts,
+            commands::pause_download,
+            commands::prioritize_download,
+            commands::download_concurrency,
             commands::cancel_download,
             commands::delete_download,
             commands::retry_download,

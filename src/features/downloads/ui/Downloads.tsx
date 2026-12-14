@@ -16,6 +16,7 @@ import { api } from "../../../shared/api";
 import { errorMessage } from "../../../shared/lib/constants";
 import { isCreatorBlocked } from "../../../shared/lib/blockedCreators";
 import { cn } from "../../../shared/lib/format";
+import { OfflineLibrary } from "./OfflineLibrary";
 import { DownloadRow } from "./DownloadRow";
 import { CreatorDownloadDialog } from "./CreatorDownloadDialog";
 import { DownloadSchedules } from "./DownloadSchedules";
@@ -34,7 +35,7 @@ import type { PlaylistItemInput } from "../../../shared/types";
 const DOWNLOAD_CHUNK = 80;
 let savedDownloadsVisible = DOWNLOAD_CHUNK;
 
-type StatusFilter = "all" | "active" | "completed" | "failed" | "cancelled";
+type StatusFilter = "all" | "active" | "completed" | "failed" | "cancelled" | "paused";
 type MediaFilter = "all" | "image" | "video" | "audio" | "file";
 type DownloadSort = "newest" | "oldest" | "largest" | "name";
 
@@ -42,6 +43,7 @@ const STATUS_LABELS: Record<StatusFilter, string> = {
   all: "All",
   active: "Active",
   completed: "Completed",
+  paused: "Paused",
   failed: "Failed",
   cancelled: "Cancelled",
 };
@@ -53,6 +55,7 @@ export function DownloadsPage() {
   const blockedCreators = useAppStore(
     (state) => state.settings.blockedCreators ?? [],
   );
+  const [offline, setOffline] = useState(() => !navigator.onLine);
   const [creatorDownloadOpen, setCreatorDownloadOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
@@ -70,7 +73,20 @@ export function DownloadsPage() {
     savedDownloadsVisible = visibleCount;
   }, [visibleCount]);
 
+  const concurrency = useQuery({
+    queryKey: queryKeys.downloadConcurrency(),
+    queryFn: () => api.downloadConcurrency(),
+    networkMode: "always",
+  });
+  const changeConcurrency = useMutation({
+    networkMode: "always",
+    mutationFn: (limit: number) => api.downloadConcurrency(limit),
+    onSuccess: value => { queryClient.setQueryData(queryKeys.downloadConcurrency(), value); },
+    onError: error => reportError(error, "Could not change download limit"),
+  });
+
   const downloads = useQuery({
+    enabled: !offline,
     queryKey: queryKeys.downloads(),
     queryFn: () => api.listDownloads(),
     refetchInterval: (query) => {
@@ -175,7 +191,7 @@ export function DownloadsPage() {
         }
       } else if (statusFilter === "completed") {
         if (item.status !== "completed") return false;
-      } else if (statusFilter === "failed" || statusFilter === "cancelled") {
+      } else if (statusFilter === "failed" || statusFilter === "cancelled" || statusFilter === "paused") {
         if (item.status !== statusFilter) {
           return false;
         }
@@ -273,10 +289,21 @@ export function DownloadsPage() {
     setMediaFilter("all");
   };
 
+  if (offline) return <OfflineLibrary onClose={() => setOffline(false)} />;
+
   return (
     <div className="mx-auto max-w-5xl pb-10">
       <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
         <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Simultaneous downloads
+            <select value={concurrency.data ?? 1} disabled={changeConcurrency.isPending || !concurrency.data}
+              className="rounded-lg border border-line bg-base p-2 text-ink"
+              onChange={event => changeConcurrency.mutate(Number(event.target.value))}>
+              {[1, 2, 3, 4].map(n => <option key={n}>{n}</option>)}
+            </select>
+          </label>
+          <Button size="sm" variant="secondary" onClick={() => setOffline(true)}>Offline library</Button>
           <Button
             variant="primary"
             size="sm"
@@ -386,7 +413,8 @@ export function DownloadsPage() {
                     ["active", activeItems.length],
                     ["completed", completedItems.length],
                     ["failed", failedItems.length],
-                    ["cancelled", allItems.length - activeItems.length - completedItems.length - failedItems.length],
+                    ["paused", allItems.filter(row => row.status === "paused").length],
+                    ["cancelled", allItems.filter(row => row.status === "cancelled").length],
                   ] as Array<[StatusFilter, number]>
                 ).map(([value, count]) => (
                   <button

@@ -56,6 +56,38 @@ impl DownloadService {
         crate::infra::downloads::download_creator_posts(&self.state, app, request).await
     }
 
+    pub(crate) async fn pause(&self, id: &str) -> AppResult<()> {
+        crate::infra::downloads::pause(&self.state, id).await
+    }
+
+    pub(crate) fn prioritize(&self, id: &str) -> AppResult<()> {
+        if !self.state.download_gate.prioritize(id) {
+            return Err(AppError::Validation(
+                "Only queued downloads can be moved up".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn concurrency(&self, limit: Option<usize>) -> AppResult<usize> {
+        if let Some(limit) = limit {
+            if !(1..=4).contains(&limit) {
+                return Err(AppError::Validation(
+                    "Choose between 1 and 4 simultaneous downloads".into(),
+                ));
+            }
+            let db = Arc::clone(&self.state.db);
+            let gate = Arc::clone(&self.state.download_gate);
+            blocking(move || {
+                db.set_raw_setting("parallel_downloads", &limit.to_string())?;
+                gate.resize(limit);
+                Ok(())
+            })
+            .await?;
+        }
+        Ok(self.state.download_gate.limit())
+    }
+
     pub(crate) async fn cancel(&self, id: &str) -> AppResult<()> {
         crate::infra::downloads::cancel(&self.state, id).await
     }
@@ -76,7 +108,7 @@ impl DownloadService {
         crate::infra::downloads::clear_all(&self.state).await
     }
 
-    pub(crate) async fn list(&self) -> AppResult<Vec<DownloadRecord>> {
+    pub(crate) async fn list(&self, offline: bool) -> AppResult<Vec<DownloadRecord>> {
         let download_dir = self.state.download_dir();
         let db = Arc::clone(&self.state.db);
         let mut records = blocking(move || {
@@ -112,6 +144,10 @@ impl DownloadService {
         })
         .await?;
 
+        if offline {
+            records.retain(|row| row.status == "completed");
+            return Ok(records);
+        }
         let pending: Vec<DownloadRecord> = records
             .iter()
             .filter(|record| {

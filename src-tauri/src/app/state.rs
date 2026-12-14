@@ -1,3 +1,4 @@
+use crate::infra::downloads::DownloadGate;
 use crate::infra::local_http::LocalMediaServer;
 use crate::infra::pawchive_api::ApiClient;
 use crate::infra::sqlite::Db;
@@ -6,7 +7,6 @@ use crate::shared::models::{AccountSession, AccountState, AppSettings};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
-use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 /// Shared application state managed by Tauri. Everything is cheaply cloneable
@@ -19,7 +19,7 @@ pub struct AppState {
     pub settings: Arc<RwLock<AppSettings>>,
     pub cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
     pub downloads: Arc<Mutex<HashMap<String, Arc<CancellationToken>>>>,
-    pub download_gate: Arc<Semaphore>,
+    pub download_gate: Arc<DownloadGate>,
     pub http: reqwest::Client,
     pub mega: crate::infra::providers::mega::MegaResolver,
     pub proton: Arc<crate::infra::providers::proton::ProtonResolver>,

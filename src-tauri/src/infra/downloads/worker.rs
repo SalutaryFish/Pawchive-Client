@@ -1,4 +1,5 @@
 use super::paths::remove_if_inside;
+use super::resume;
 use super::{fresh_resolved, ResolvedDownload, ResolvedSource};
 use crate::app::state::AppState;
 use crate::shared::error::{AppError, AppResult};
@@ -20,6 +21,7 @@ fn remove_worker_token(state: &AppState, id: &str, token: &Arc<CancellationToken
             .is_some_and(|current| Arc::ptr_eq(current, token))
         {
             map.remove(id);
+            state.download_gate.take_pause(id);
         }
     }
 }
@@ -32,44 +34,16 @@ pub(super) async fn run(
     token: Arc<CancellationToken>,
     resolved: Option<ResolvedDownload>,
 ) {
-    let _permit = tokio::select! {
-        _ = token.cancelled() => {
-            remove_active_file(&state, &root, &record).await;
-            remove_worker_token(&state, &record.id, &token);
-            super::background::download_finished(
-                &state,
-                &app,
-                super::background::DownloadOutcome::Cancelled,
-            );
-            return;
+    let slot = state.download_gate.acquire(&record.id, &token).await;
+    let result = if slot.is_some() {
+        tokio::select! {
+            _ = token.cancelled() => Err(AppError::Cancelled),
+            _ = tokio::time::sleep(Duration::from_millis(350)) =>
+                download_file(&state, &app, &mut record, &token, resolved).await,
         }
-        permit = state.download_gate.acquire() => match permit {
-            Ok(permit) => permit,
-            Err(_) => {
-                remove_active_file(&state, &root, &record).await;
-                finish_error(&state, &app, &record, "download queue is closed").await;
-                remove_worker_token(&state, &record.id, &token);
-                super::background::download_finished(&state, &app, super::background::DownloadOutcome::Failed);
-                return;
-            }
-        },
+    } else {
+        Err(AppError::Cancelled)
     };
-
-    // Space queued downloads out; the file host rate-limits bursts.
-    tokio::select! {
-        _ = token.cancelled() => {
-            remove_active_file(&state, &root, &record).await;
-            remove_worker_token(&state, &record.id, &token);
-            super::background::download_finished(
-                &state,
-                &app,
-                super::background::DownloadOutcome::Cancelled,
-            );
-            return;
-        }
-        _ = tokio::time::sleep(Duration::from_millis(350)) => {}
-    }
-    let result = download_file(&state, &app, &mut record, &token, resolved).await;
     let record_id = record.id.clone();
     use super::background::DownloadOutcome;
     let outcome = match result {
@@ -106,12 +80,23 @@ pub(super) async fn run(
             let db = Arc::clone(&state.db);
             let id = record.id.clone();
             let total = record.total_bytes;
-            if blocking(move || db.update_download(&id, 0, total, "cancelled", None))
+            let status = if state.download_gate.take_pause(&id) {
+                "paused"
+            } else {
+                "cancelled"
+            };
+            if status == "cancelled" {
+                resume::discard(&state.app_data_dir, &id).await;
+            }
+            let kept = resume::load(&state.app_data_dir, &id)
+                .await
+                .map_or(0, |p| p.offset as i64);
+            if blocking(move || db.update_download(&id, kept, total, status, None))
                 .await
                 .is_ok()
             {
-                record.status = "cancelled".into();
-                record.downloaded_bytes = 0;
+                record.status = status.into();
+                record.downloaded_bytes = kept;
                 record.updated_at = now_ts();
                 let _ = app.emit("download://progress", record);
             }
@@ -159,6 +144,7 @@ async fn download_file(
     record.status = "downloading".into();
     record.updated_at = now_ts();
     let resolved = fresh_resolved(resolved);
+    let mut prior = resume::load(&state.app_data_dir, &record.id).await;
     match crate::infra::providers::resolution_kind(&record.url) {
         crate::infra::providers::ResolutionKind::Mega => {
             let file = match resolved {
@@ -191,44 +177,61 @@ async fn download_file(
                     media = state.remote.resolve(&record.url) => media?,
                 },
             };
-            let request = media
-                .apply_headers(state.http.get(&media.url))
-                .header(reqwest::header::ACCEPT, "*/*")
-                .header(reqwest::header::RANGE, "bytes=0-");
-            let response = tokio::select! {
-                _ = token.cancelled() => return Err(AppError::Cancelled),
-                response = tokio::time::timeout(Duration::from_secs(120), request.send()) => {
-                    match response {
-                        Ok(response) => response.map_err(|error| {
-                            AppError::Network(crate::shared::security::network_error_message(&error))
-                        })?,
-                        Err(_) => return Err(AppError::Timeout),
+            loop {
+                let request = resume::request(
+                    media
+                        .apply_headers(state.http.get(&media.url))
+                        .header(reqwest::header::ACCEPT, "*/*"),
+                    prior.as_ref(),
+                );
+                let response = tokio::select! {
+                    _ = token.cancelled() => return Err(AppError::Cancelled),
+                    response = tokio::time::timeout(Duration::from_secs(120), request.send()) => {
+                        match response {
+                            Ok(response) => response.map_err(|error| {
+                                AppError::Network(crate::shared::security::network_error_message(&error))
+                            })?,
+                            Err(_) => return Err(AppError::Timeout),
+                        }
+                    }
+                };
+                if prior.as_ref().is_some_and(|p| !p.matches(&response)) {
+                    prior = None;
+                    if response.status() != reqwest::StatusCode::OK {
+                        continue;
                     }
                 }
-            };
-            if !response.status().is_success()
-                && response.status() != reqwest::StatusCode::PARTIAL_CONTENT
-            {
-                return Err(AppError::Unavailable(format!(
-                    "{} answered HTTP {}",
-                    media.provider.as_str(),
-                    response.status().as_u16()
-                )));
+                if !response.status().is_success()
+                    && response.status() != reqwest::StatusCode::PARTIAL_CONTENT
+                {
+                    return Err(AppError::Unavailable(format!(
+                        "{} answered HTTP {}",
+                        media.provider.as_str(),
+                        response.status().as_u16()
+                    )));
+                }
+                return save_download_response(
+                    state,
+                    app,
+                    record,
+                    response,
+                    Some(media.size as i64),
+                    prior,
+                    token,
+                )
+                .await;
             }
-            return save_download_response(
-                state,
-                app,
-                record,
-                response,
-                Some(media.size as i64),
-                token,
-            )
-            .await;
         }
         crate::infra::providers::ResolutionKind::None => {}
     }
-    let response = fetch_with_retry(state, record, token).await?;
-    save_download_response(state, app, record, response, None, token).await
+    let mut response = fetch_with_retry(state, record, token, prior.as_ref()).await?;
+    if prior.as_ref().is_some_and(|p| !p.matches(&response)) {
+        prior = None;
+        if response.status() != reqwest::StatusCode::OK {
+            response = fetch_with_retry(state, record, token, None).await?;
+        }
+    }
+    save_download_response(state, app, record, response, None, prior, token).await
 }
 
 async fn save_download_response(
@@ -237,8 +240,10 @@ async fn save_download_response(
     record: &mut DownloadRecord,
     response: reqwest::Response,
     known_total: Option<i64>,
+    prior: Option<resume::Partial>,
     token: &CancellationToken,
 ) -> AppResult<()> {
+    let offset = prior.as_ref().map_or(0, |p| p.offset);
     let status = response.status();
     if crate::infra::media::is_html_content_type(response.headers()) {
         return Err(AppError::Unavailable(
@@ -252,7 +257,7 @@ async fn save_download_response(
                 "the file host returned a partial response without a valid range".into(),
             ));
         };
-        if start != 0 || end.saturating_add(1) != total {
+        if start != offset || end.saturating_add(1) != total {
             return Err(AppError::Network(format!(
                 "the file host returned a partial range ({start}-{end}/{total})"
             )));
@@ -277,11 +282,21 @@ async fn save_download_response(
         let db = Arc::clone(&state.db);
         let id = record.id.clone();
         let total = record.total_bytes;
-        blocking(move || db.update_download(&id, 0, total, "downloading", None)).await?;
+        blocking(move || db.update_download(&id, offset as i64, total, "downloading", None))
+            .await?;
     }
-    let file = tokio::fs::File::create(&record.file_path)
-        .await
-        .map_err(|e| AppError::Io(format!("could not create file: {e}")))?;
+    let staged = resume::open(
+        &state.app_data_dir,
+        &record.id,
+        &response,
+        record.total_bytes,
+        prior,
+    )
+    .await?;
+    let (file, part) = match staged {
+        Some((file, path)) => (file, Some(path)),
+        None => (tokio::fs::File::create(&record.file_path).await?, None),
+    };
     let mut file = BufWriter::with_capacity(1024 * 1024, file);
     let downloaded = {
         let total = record.total_bytes.map(|value| value as u64);
@@ -292,17 +307,20 @@ async fn save_download_response(
             last_emit: Instant::now(),
         };
         let mut response = response;
-        match crate::infra::transfer::copy_response(
+        let result = crate::infra::transfer::copy_suffix(
             &mut response,
             &mut file,
             Some(token),
-            None,
+            (offset, None),
             total,
             "file",
             Some(&mut progress),
         )
-        .await?
-        {
+        .await;
+        if result.is_err() && part.is_some() {
+            let _ = file.flush().await;
+        }
+        match result? {
             crate::infra::transfer::TransferOutcome::Complete(downloaded)
             | crate::infra::transfer::TransferOutcome::Limit(downloaded) => downloaded,
         }
@@ -324,6 +342,27 @@ async fn save_download_response(
                 "the download ended before the full file was received".into(),
             ));
         }
+    }
+    drop(file);
+    if let Some(part) = part {
+        let mut source = tokio::fs::File::open(&part).await?;
+        let mut target = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(&record.file_path)
+            .await?;
+        if target.metadata().await?.len() != 0 {
+            return Err(AppError::Io("Reserved download path changed".into()));
+        }
+        let copied = tokio::select! {
+            _=token.cancelled()=>return Err(AppError::Cancelled),
+            result=tokio::io::copy(&mut source,&mut target)=>result?,
+        };
+        target.flush().await?;
+        if copied != downloaded {
+            return Err(AppError::Io("Incomplete local download copy".into()));
+        }
+        drop(source);
+        resume::discard(&state.app_data_dir, &record.id).await;
     }
     Ok(())
 }
@@ -404,6 +443,7 @@ pub(super) async fn fetch_with_retry(
     state: &AppState,
     record: &DownloadRecord,
     token: &CancellationToken,
+    prior: Option<&resume::Partial>,
 ) -> AppResult<reqwest::Response> {
     let mut attempt = 0u32;
     loop {
@@ -420,14 +460,14 @@ pub(super) async fn fetch_with_retry(
             _ = token.cancelled() => return Err(AppError::Cancelled),
             response = tokio::time::timeout(
                 Duration::from_secs(120),
-                state
+                resume::request(state
                     .http
                     .get(&record.url)
                     .header(reqwest::header::REFERER, "https://pawchive.pw/")
                     .header(reqwest::header::ACCEPT, "*/*")
                     // Mirror a normal media player's streaming request. Some CDNs
                     // serve range requests from a faster/streaming path.
-                    .header(reqwest::header::RANGE, "bytes=0-")
+                    ,prior)
                     .send(),
             ) => match response {
                 Ok(response) => response.map_err(|e| {
@@ -437,7 +477,9 @@ pub(super) async fn fetch_with_retry(
             },
         };
         let status = response.status();
-        if status.is_success() {
+        if status.is_success()
+            || (prior.is_some() && status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE)
+        {
             return Ok(response);
         }
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
@@ -463,12 +505,15 @@ pub(super) async fn fetch_with_retry(
 }
 
 async fn finish_error(state: &AppState, app: &AppHandle, record: &DownloadRecord, message: &str) {
+    let kept = resume::load(&state.app_data_dir, &record.id)
+        .await
+        .map_or(0, |p| p.offset as i64);
     {
         let db = Arc::clone(&state.db);
         let id = record.id.clone();
         let total = record.total_bytes;
         let message = message.to_string();
-        if blocking(move || db.update_download(&id, 0, total, "failed", Some(message.as_str())))
+        if blocking(move || db.update_download(&id, kept, total, "failed", Some(message.as_str())))
             .await
             .is_err()
         {
@@ -478,7 +523,7 @@ async fn finish_error(state: &AppState, app: &AppHandle, record: &DownloadRecord
     let mut failed = record.clone();
     failed.status = "failed".into();
     failed.error = Some(message.to_owned());
-    failed.downloaded_bytes = 0;
+    failed.downloaded_bytes = kept;
     failed.updated_at = now_ts();
     let _ = app.emit("download://error", failed);
 }

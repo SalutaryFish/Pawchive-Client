@@ -363,12 +363,15 @@ export const api = {
     call<CreatorDownloadResult>("download_creator_posts", { request }),
   downloadPlaylist: (playlistId: number) =>
     call<number>("download_playlist", { playlistId }),
+  pauseDownload: (id: string) => call<void>("pause_download", { id }),
+  prioritizeDownload: (id: string) => call<void>("prioritize_download", { id }),
+  downloadConcurrency: (limit?: number) => call<number>("download_concurrency", { limit }),
   cancelDownload: (id: string) => call<void>("cancel_download", { id }),
   deleteDownload: (id: string) => call<void>("delete_download", { id }),
   retryDownload: (id: string) => call<DownloadRecord>("retry_download", { id }),
   clearCompletedDownloads: () => call<number>("clear_completed_downloads"),
   clearAllDownloads: () => call<number>("clear_all_downloads"),
-  listDownloads: () => call<DownloadRecord[]>("list_downloads"),
+  listDownloads: (offline = false) => call<DownloadRecord[]>("list_downloads", { offline }),
   openDownloadsFolder: () => call<void>("open_downloads_folder"),
 
   getAccountState: () => call<AccountState>("get_account_state"),

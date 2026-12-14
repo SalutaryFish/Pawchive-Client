@@ -118,14 +118,40 @@ pub(crate) async fn copy_response(
     max_bytes: Option<u64>,
     total: Option<u64>,
     write_error: &str,
+    progress: Option<&mut TransferProgress<'_>>,
+) -> AppResult<TransferOutcome> {
+    copy_suffix(
+        response,
+        file,
+        token,
+        (0, max_bytes),
+        total,
+        write_error,
+        progress,
+    )
+    .await
+}
+
+pub(crate) async fn copy_suffix(
+    response: &mut reqwest::Response,
+    file: &mut BufWriter<tokio::fs::File>,
+    token: Option<&CancellationToken>,
+    (offset, max_bytes): (u64, Option<u64>),
+    total: Option<u64>,
+    write_error: &str,
     mut progress: Option<&mut TransferProgress<'_>>,
 ) -> AppResult<TransferOutcome> {
-    // Every caller requests the whole file. For a capped 206 the response's
+    if offset > 0 && response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return Err(AppError::Network("expected a partial response".into()));
+    }
+    // For a capped 206 the response's
     // Content-Length describes just the window, not the complete object.
     let total = if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
         let range = crate::infra::media::content_range(response.headers());
         match range {
-            Some((0, end, size)) if end + 1 == size && total.is_none_or(|n| n == size) => {
+            Some((start, end, size))
+                if start == offset && end + 1 == size && total.is_none_or(|n| n == size) =>
+            {
                 Some(size)
             }
             _ => {
@@ -137,7 +163,7 @@ pub(crate) async fn copy_response(
     } else {
         total
     };
-    let mut downloaded = 0u64;
+    let mut downloaded = offset;
     loop {
         let chunk = if let Some(token) = token {
             tokio::select! {
@@ -176,7 +202,7 @@ pub(crate) async fn copy_response(
             progress.report(downloaded, total).await;
         }
     }
-    if downloaded == 0 {
+    if downloaded == offset {
         return Err(AppError::Network(
             "the file host returned an empty response".into(),
         ));

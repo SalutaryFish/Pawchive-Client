@@ -428,7 +428,7 @@ export interface DownloadRecord {
   thumbnailUrl: string | null;
   totalBytes: number | null;
   downloadedBytes: number;
-  status: "queued" | "downloading" | "completed" | "failed" | "cancelled";
+  status: "queued" | "paused" | "downloading" | "completed" | "failed" | "cancelled";
   error: string | null;
   createdAt: number;
   updatedAt: number;
@@ -440,6 +440,7 @@ export interface AccountState {
 }
 
 export interface QueueItem {
+  offlineOnly?: boolean;
   id: string;
   url: string;
   downloadUrl?: string | null;

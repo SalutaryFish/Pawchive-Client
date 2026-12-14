@@ -1,6 +1,9 @@
 mod background;
+mod gate;
+pub(crate) use gate::DownloadGate;
 mod paths;
 mod planner;
+mod resume;
 mod worker;
 
 use paths::{download_folder, remove_if_inside, reserve_unique_path};
@@ -68,6 +71,7 @@ fn spawn_download(
     if let Ok(mut map) = state.downloads.lock() {
         map.insert(record.id.clone(), Arc::clone(&token));
     }
+    state.download_gate.register(&record.id);
     background::downloads_changed(state, app);
     let task_state = state.clone();
     let task_app = app.clone();
@@ -189,9 +193,9 @@ pub async fn retry(state: &AppState, app: &AppHandle, id: &str) -> AppResult<Dow
     if record.status == "queued" || record.status == "downloading" {
         return Ok(record);
     }
-    if record.status != "failed" && record.status != "cancelled" {
+    if !matches!(record.status.as_str(), "failed" | "cancelled" | "paused") {
         return Err(AppError::Validation(
-            "only failed or cancelled downloads can be retried".into(),
+            "only paused, failed or cancelled downloads can be retried".into(),
         ));
     }
     // A failed/cancelled row can become visible before its worker is done.
@@ -229,6 +233,29 @@ pub async fn retry(state: &AppState, app: &AppHandle, id: &str) -> AppResult<Dow
     Ok(record)
 }
 
+pub async fn pause(state: &AppState, id: &str) -> AppResult<()> {
+    let _change = QUEUE_CHANGES.lock().await;
+    {
+        let map = state
+            .downloads
+            .lock()
+            .map_err(|_| AppError::Internal("queue unavailable".into()))?;
+        let token = map.get(id).ok_or(AppError::NotFound)?;
+        state.download_gate.pause(id);
+        token.cancel();
+    }
+    worker::wait_for_workers(state, Some(id)).await?;
+    let db = Arc::clone(&state.db);
+    let key = id.to_owned();
+    if !blocking(move || db.get_download(&key))
+        .await?
+        .is_some_and(|r| r.status == "paused")
+    {
+        return Err(AppError::Validation("Download is no longer active".into()));
+    }
+    Ok(())
+}
+
 pub async fn cancel(state: &AppState, id: &str) -> AppResult<()> {
     let _change = QUEUE_CHANGES.lock().await;
     cancel_active(state, id).await?;
@@ -253,7 +280,10 @@ pub async fn delete(state: &AppState, id: &str) -> AppResult<()> {
     let db = Arc::clone(&state.db);
     let record_id = id.to_string();
     if let Some(record) = blocking(move || db.get_download(&record_id)).await? {
-        remove_if_inside(&state.download_dir(), Path::new(&record.file_path)).await;
+        resume::discard(&state.app_data_dir, id).await;
+        if record.status == "completed" {
+            remove_if_inside(&state.download_dir(), Path::new(&record.file_path)).await;
+        }
         let db = Arc::clone(&state.db);
         let record_id = id.to_string();
         blocking(move || db.delete_download(&record_id)).await?;
@@ -289,7 +319,10 @@ pub async fn clear_all(state: &AppState) -> AppResult<u64> {
     // Completed media is the user's offline library and must survive a list
     // clear. Only incomplete leftovers are removed so they cannot be orphaned.
     for record in records.iter().filter(|record| record.status != "completed") {
-        remove_if_inside(&state.download_dir(), Path::new(&record.file_path)).await;
+        resume::discard(&state.app_data_dir, &record.id).await;
+        if matches!(record.status.as_str(), "queued" | "downloading") {
+            remove_if_inside(&state.download_dir(), Path::new(&record.file_path)).await;
+        }
     }
     Ok(records.len() as u64)
 }
@@ -437,7 +470,7 @@ mod tests {
             settings: Arc::new(RwLock::new(Default::default())),
             cancellations: Arc::new(Mutex::new(Default::default())),
             downloads: Arc::new(Mutex::new(Default::default())),
-            download_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            download_gate: Arc::new(crate::infra::downloads::DownloadGate::new(1)),
             http: reqwest::Client::new(),
             mega: crate::infra::providers::mega::MegaResolver::new(reqwest::Client::new()),
             proton: std::sync::Arc::new(crate::infra::providers::proton::ProtonResolver::new()),
@@ -474,7 +507,9 @@ mod tests {
             updated_at: 0,
         };
         let token = CancellationToken::new();
-        let response = fetch_with_retry(&state, &record, &token).await.unwrap();
+        let response = fetch_with_retry(&state, &record, &token, None)
+            .await
+            .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::OK);
     }
 
@@ -512,7 +547,7 @@ mod tests {
             settings: Arc::new(RwLock::new(Default::default())),
             cancellations: Arc::new(Mutex::new(Default::default())),
             downloads: Arc::new(Mutex::new(Default::default())),
-            download_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            download_gate: Arc::new(crate::infra::downloads::DownloadGate::new(1)),
             http: reqwest::Client::new(),
             mega: crate::infra::providers::mega::MegaResolver::new(reqwest::Client::new()),
             proton: std::sync::Arc::new(crate::infra::providers::proton::ProtonResolver::new()),
@@ -631,7 +666,7 @@ mod tests {
             settings: Arc::new(RwLock::new(Default::default())),
             cancellations: Arc::new(Mutex::new(Default::default())),
             downloads: Arc::new(Mutex::new(Default::default())),
-            download_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            download_gate: Arc::new(crate::infra::downloads::DownloadGate::new(1)),
             http: reqwest::Client::new(),
             mega: crate::infra::providers::mega::MegaResolver::new(reqwest::Client::new()),
             proton: std::sync::Arc::new(crate::infra::providers::proton::ProtonResolver::new()),

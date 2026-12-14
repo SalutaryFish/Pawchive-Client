@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  ArrowUpToLine,
+  Pause,
   CheckCircle2,
   Download,
   Image as ImageIcon,
@@ -32,6 +34,7 @@ import type { Attachment, DownloadRecord } from "../../../shared/types";
 
 const STATUS_LABEL: Record<DownloadRecord["status"], string> = {
   queued: "Queued",
+  paused: "Paused",
   downloading: "Downloading",
   completed: "Completed",
   failed: "Failed",
@@ -48,7 +51,9 @@ const KIND_LABEL: Record<string, string> = {
 
 export const DownloadRow = memo(function DownloadRow({
   record,
+  offline = false,
 }: {
+  offline?: boolean;
   record: DownloadRecord;
 }) {
   const queryClient = useQueryClient();
@@ -86,11 +91,20 @@ export const DownloadRow = memo(function DownloadRow({
 
   const image = useMemo<Attachment>(
     () =>
-      attachmentFromDownload(record, localUrl),
-    [localUrl, record],
+      attachmentFromDownload(offline ? { ...record, url: localUrl ?? "", thumbnailUrl: null } : record, localUrl),
+    [localUrl, record, offline],
   );
 
+  const control = useMutation({
+    networkMode: "always",
+    mutationFn: (action: "pause" | "first") => action === "pause"
+      ? api.pauseDownload(record.id) : api.prioritizeDownload(record.id),
+    onSuccess: (_, action) => toast("info", action === "pause" ? "Download paused" : "Next in queue", record.fileName),
+    onSettled: () => { void invalidateDownloads(queryClient); },
+    onError: error => reportError(error, "Could not update download"),
+  });
   const cancel = useMutation({
+    networkMode: "always",
     mutationFn: () => api.cancelDownload(record.id),
     onSuccess: () => {
       toast("info", "Download cancelled", record.fileName);
@@ -100,6 +114,7 @@ export const DownloadRow = memo(function DownloadRow({
   });
 
   const remove = useMutation({
+    networkMode: "always",
     mutationFn: () => api.deleteDownload(record.id),
     onSuccess: () => {
       void invalidateDownloadCompletion(queryClient);
@@ -120,7 +135,8 @@ export const DownloadRow = memo(function DownloadRow({
     try {
       // Keep everything already queued; a single download should play now
       // without wiping a playlist or queue built from other posts.
-      enqueue([queueItemFromDownload(record)], true);
+      const item = queueItemFromDownload(record);
+      enqueue([offline ? { ...item, offlineOnly: true, artwork: null } : item], true);
     } catch (error) {
       reportError(error, "Could not play download");
     }
@@ -129,6 +145,7 @@ export const DownloadRow = memo(function DownloadRow({
   const open = () => {
     if (!canOpen) return;
     if (record.mediaKind === "image") {
+      if (offline && !localUrl) return toast("error", "Local image unavailable");
       setViewerOpen(true);
       return;
     }
@@ -154,8 +171,8 @@ export const DownloadRow = memo(function DownloadRow({
           <div className="relative shrink-0">
             <MediaThumbnail
               kind={record.mediaKind}
-              thumbnailUrl={record.thumbnailUrl}
-              mediaUrl={record.url}
+              thumbnailUrl={offline ? null : record.thumbnailUrl}
+              mediaUrl={offline ? null : record.url}
               localPath={record.filePath}
               className="h-14 w-14 rounded-lg"
             />
@@ -258,6 +275,12 @@ export const DownloadRow = memo(function DownloadRow({
               onClick={open}
             />
           ) : null}
+          {record.status === "queued" && (
+            <IconButton label="Move to front of queue" icon={ArrowUpToLine} size="sm"
+              disabled={control.isPending} onClick={() => control.mutate("first")} />
+          )}
+          {active && <IconButton label="Pause download" icon={Pause} size="sm"
+            disabled={control.isPending || cancel.isPending} onClick={() => control.mutate("pause")} />}
           {active ? (
             <IconButton
               label="Cancel download"
@@ -267,10 +290,11 @@ export const DownloadRow = memo(function DownloadRow({
             />
           ) : (
             <>
-              {record.status === "failed" || record.status === "cancelled" ? (
+              {record.status === "failed" || record.status === "cancelled" || record.status === "paused" ? (
                 <IconButton
-                  label="Retry download"
-                  icon={RefreshCw}
+                  label={record.status === "paused" ? "Resume download" : "Retry download"}
+                  disabled={retry.isPending}
+                  icon={record.status === "paused" ? Play : RefreshCw}
                   size="sm"
                   onClick={() => retry.mutate()}
                 />

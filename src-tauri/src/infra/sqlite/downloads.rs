@@ -79,7 +79,7 @@ impl Db {
                 "UPDATE downloads SET url = ?2, file_path = ?3, file_name = ?4,
                     thumbnail_url = ?5, total_bytes = NULL, downloaded_bytes = 0,
                     status = 'queued', error = NULL, updated_at = ?6
-                 WHERE id = ?1 AND status IN ('failed', 'cancelled')",
+                 WHERE id = ?1 AND status IN ('failed', 'cancelled', 'paused')",
                 params![
                     record.id,
                     record.url,

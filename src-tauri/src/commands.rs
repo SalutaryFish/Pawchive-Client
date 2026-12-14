@@ -591,6 +591,24 @@ pub async fn download_creator_posts(
 }
 
 #[tauri::command]
+pub async fn pause_download(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    DownloadService::new(st(&state)).pause(&id).await
+}
+
+#[tauri::command]
+pub fn prioritize_download(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    DownloadService::new(st(&state)).prioritize(&id)
+}
+
+#[tauri::command]
+pub async fn download_concurrency(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> AppResult<usize> {
+    DownloadService::new(st(&state)).concurrency(limit).await
+}
+
+#[tauri::command]
 pub async fn cancel_download(state: State<'_, AppState>, id: String) -> AppResult<()> {
     DownloadService::new(st(&state)).cancel(&id).await
 }
@@ -620,8 +638,13 @@ pub async fn clear_all_downloads(state: State<'_, AppState>) -> AppResult<u64> {
 }
 
 #[tauri::command]
-pub async fn list_downloads(state: State<'_, AppState>) -> AppResult<Vec<DownloadRecord>> {
-    DownloadService::new(st(&state)).list().await
+pub async fn list_downloads(
+    state: State<'_, AppState>,
+    offline: Option<bool>,
+) -> AppResult<Vec<DownloadRecord>> {
+    DownloadService::new(st(&state))
+        .list(offline.unwrap_or(false))
+        .await
 }
 
 #[tauri::command]
@@ -859,7 +882,7 @@ mod tests {
             settings: Arc::new(RwLock::new(settings)),
             cancellations: Arc::new(Mutex::new(Default::default())),
             downloads: Arc::new(Mutex::new(Default::default())),
-            download_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            download_gate: Arc::new(crate::infra::downloads::DownloadGate::new(1)),
             http: reqwest::Client::new(),
             mega: crate::infra::providers::mega::MegaResolver::new(reqwest::Client::new()),
             proton: Arc::new(crate::infra::providers::proton::ProtonResolver::new()),

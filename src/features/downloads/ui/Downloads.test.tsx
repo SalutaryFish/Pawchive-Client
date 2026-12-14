@@ -16,7 +16,11 @@ import { DownloadsPage } from "./Downloads";
 
 vi.mock("../../../shared/api", () => ({
   api: {
+    pauseDownload: vi.fn(),
+    prioritizeDownload: vi.fn(),
+    downloadConcurrency: vi.fn().mockResolvedValue(1),
     listDownloads: vi.fn(),
+    getCreator: vi.fn(),
     localMediaUrl: vi.fn(),
     openDownloadsFolder: vi.fn(),
     clearCompletedDownloads: vi.fn(),
@@ -130,6 +134,29 @@ describe("downloads page", () => {
       failed: 0,
       folder: "Ada",
     });
+  });
+
+  it("opens a local library of completed posts without online enrichment", async () => {
+    wrapper(<DownloadsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Offline library" }));
+    expect(await screen.findByText("Done audio")).toBeInTheDocument();
+    expect(api.listDownloads).toHaveBeenCalledWith(true);
+    expect(screen.queryByText("Active video")).toBeNull();
+    expect(screen.queryByText("Failed file")).toBeNull();
+  });
+
+  it("routes queue controls to the selected transfer", async () => {
+    vi.mocked(api.listDownloads).mockResolvedValue([
+      record({ id: "later", status: "queued" }),
+      record({ id: "held", status: "paused" }),
+    ]);
+    wrapper(<DownloadsPage />);
+    fireEvent.click(await screen.findByLabelText("Move to front of queue"));
+    await waitFor(() => expect(api.prioritizeDownload).toHaveBeenCalledWith("later"));
+    fireEvent.click(screen.getByLabelText("Resume download"));
+    await waitFor(() => expect(api.retryDownload).toHaveBeenCalledWith("held"));
+    fireEvent.click(screen.getByLabelText("Pause download"));
+    await waitFor(() => expect(api.pauseDownload).toHaveBeenCalledWith("later"));
   });
 
   it("shows stats and filters by search and status", async () => {

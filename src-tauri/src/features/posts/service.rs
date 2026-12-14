@@ -1223,7 +1223,7 @@ mod tests {
             settings: Arc::new(RwLock::new(AppSettings::default())),
             cancellations: Arc::new(Mutex::new(Default::default())),
             downloads: Arc::new(Mutex::new(Default::default())),
-            download_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            download_gate: Arc::new(crate::infra::downloads::DownloadGate::new(1)),
             http: reqwest::Client::new(),
             mega: crate::infra::providers::mega::MegaResolver::new(reqwest::Client::new()),
             proton: Arc::new(crate::infra::providers::proton::ProtonResolver::new()),

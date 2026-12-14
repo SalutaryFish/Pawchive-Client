@@ -8,6 +8,10 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Browse completed files by post and creator in the offline library.
+- Pause transfers, prioritize queued files and choose one to four simultaneous downloads.
+- Resume verified HTTP prefixes after pauses, connection failures and restarts.
+
 - Resume unfinished audio and video from Home and use picture-in-picture on supported webviews.
 - Flag favorites when the archive reports a newer update.
 - Sort search results across loaded pages and scan beyond empty filtered pages.

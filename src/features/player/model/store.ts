@@ -93,6 +93,7 @@ function playerStorage() {
 function sameMediaSource(a: QueueItem, b: QueueItem): boolean {
   return (
     a.id === b.id &&
+    a.offlineOnly === b.offlineOnly &&
     a.url === b.url &&
     (a.localPath ?? "") === (b.localPath ?? "") &&
     (a.downloadUrl ?? "") === (b.downloadUrl ?? "")
