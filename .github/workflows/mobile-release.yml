@@ -103,27 +103,37 @@ jobs:
             "release-assets/Pawchive_${VERSION}_android-armv7.apk"
 
       - name: Sign release APKs
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        shell: bash
         run: |
-          KEYSTORE="$RUNNER_TEMP/pawchive-debug.keystore"
-          keytool -genkeypair \
-            -keystore "$KEYSTORE" \
-            -storepass android \
-            -keypass android \
-            -alias pawchive-debug \
-            -dname "CN=Pawchive Debug,O=Pawchive,C=US" \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android release keystore}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${ANDROID_KEY_ALIAS:?Missing signing alias}"
+          : "${ANDROID_KEY_PASSWORD:?Missing key password}"
+          expected=${ANDROID_CERT_SHA256//:/}
+          [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "Invalid certificate fingerprint" >&2; exit 1; }
+          umask 077
+          KEYSTORE=$(mktemp "$RUNNER_TEMP/pawchive-release.XXXXXXXX")
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          unset ANDROID_KEYSTORE_BASE64
           BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
           for apk in release-assets/*.apk; do
             "$BUILD_TOOLS/zipalign" -f 4 "$apk" "$apk.aligned"
             mv "$apk.aligned" "$apk"
             "$BUILD_TOOLS/apksigner" sign \
-              --ks "$KEYSTORE" \
-              --ks-pass pass:android \
-              --key-pass pass:android \
-              "$apk"
-            "$BUILD_TOOLS/apksigner" verify --verbose "$apk"
+              --ks "$KEYSTORE" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD "$apk"
+            certs=$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$apk")
+            actual=$(printf '%s\n' "$certs" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')
+            [[ "$(echo "$actual" | tr 'A-F' 'a-f')" == "$(echo "$expected" | tr 'A-F' 'a-f')" ]] || { echo "Unexpected APK signing certificate" >&2; exit 1; }
           done
 
       - name: Upload to release

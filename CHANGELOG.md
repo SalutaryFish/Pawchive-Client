@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Verify Android release APKs against the configured signing certificate
+  before upload.
 - Wait for active downloads to finish cleanup before retrying, clearing or
   reusing a destination.
 - Show a retryable error when the update page cannot open.

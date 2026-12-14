@@ -376,9 +376,9 @@ needed, tests and docs. Do not reorder existing providers.
   keystores.
 - Release builds set `isMinifyEnabled = false`. A minified build previously
   produced a blank WebView. Re-enable R8 only after testing on a device.
-- Local release APKs are unsigned. The tag workflow generates an ephemeral
-  debug keystore, zipaligns, signs and verifies both APKs before upload.
-  Production store releases still need a production keystore.
+- Local release APKs are unsigned. The tag workflow requires the persistent
+  release signing secrets and certificate fingerprint in docs/ANDROID.md.
+  Verify both APK signatures before upload.
 - Android TLS uses `rustls-platform-verifier` plus its Kotlin AAR wired through
   Gradle. Do not remove that setup.
 

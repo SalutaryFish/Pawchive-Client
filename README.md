@@ -31,7 +31,7 @@ with a Pawchive account.
 
 Prebuilt desktop and mobile builds are available on the
 [Releases](https://github.com/tplw/Pawchive-Client/releases) page. Android APKs
-are debug-signed for testing and sideloading; the iOS IPA is unsigned and must
+use the release signing key configured in CI. The iOS IPA is unsigned and must
 be signed with your Apple ID/team before installation.
 
 ### macOS via Homebrew

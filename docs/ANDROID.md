@@ -152,10 +152,18 @@ npm run android:bundle
 
 ## Signing
 
-Release APKs produced locally by Tauri are unsigned. The tag release workflow
-generates an ephemeral debug keystore and signs and verifies the APKs before
-uploading them, so the published assets install for sideloading. Production
-distribution still requires a production keystore and secrets.
+Local release APKs are unsigned. Before tagging, configure the following
+GitHub Actions secrets from the same backed-up release key on every run.
+
+- `ANDROID_KEYSTORE_BASE64` contains the base64-encoded keystore.
+- `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
+  select and unlock the signing key.
+- Set the Actions **variable** `ANDROID_CERT_SHA256` to the certificate SHA-256
+  digest reported by `keytool -list -v` for that alias. Colons are optional.
+
+The workflow verifies the certificate of each APK and stops on missing
+credentials or a mismatch. Keep the private key outside the repository.
+Do not generate a replacement for each release.
 
 For local testing, sign with the Android debug keystore (created automatically
 by the Android tools):
@@ -198,12 +206,10 @@ keystore and passwords through repository secrets and sign after the build.
 adb install -r "Pawchive_1.0.3_android-arm64.apk"
 ```
 
-If a debug-signed build replaces a production-signed install (or the reverse),
-uninstall the existing app first:
-
-```bash
-adb uninstall pw.pawchive.client
-```
+Android requires a compatible signing identity for in-place updates.
+Older APKs signed with per-run keys may not be upgradable with the new key.
+Back up settings and offline files before considering a reinstall. Uninstalling
+removes app-specific data.
 
 ## Android behavior
 
@@ -233,7 +239,7 @@ adb uninstall pw.pawchive.client
 
 ## Known limitations
 
-- A locally built Android release APK is debug-signed for testing.
+- Local release APKs need signing before installation.
 - App-specific downloads are removed when the app is uninstalled and are not
   exposed through the system Files app on all devices.
 - Background playback and picture-in-picture are not implemented; watch
