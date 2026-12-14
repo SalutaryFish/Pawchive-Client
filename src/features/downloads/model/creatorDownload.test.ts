@@ -119,6 +119,29 @@ describe("creator download filters", () => {
 });
 
 describe("creator download scan", () => {
+  it("counts duplicate rows against the scan budget and stops inside a page", async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce({ items: [post("a"), post("b")], offset: 0, hasMore: true })
+      .mockResolvedValueOnce({ items: [post("a"), post("c")], offset: 2, hasMore: true })
+      .mockResolvedValue({ items: [], offset: 4, hasMore: false });
+    const result = await scanCreatorDownloadPosts({
+      service: "patreon", creatorId: "creator", filters: defaults,
+      fetchPage, pageSize: 2, maxScanned: 3,
+    });
+    expect(result.posts.map((entry) => entry.id)).toEqual(["a", "b"]);
+    expect(result.scanned).toBe(2);
+    expect(result.truncated).toBe(true);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not flag an exact scan budget at the end of the feed as truncated", async () => {
+    const result = await scanCreatorDownloadPosts({
+      service: "patreon", creatorId: "creator", filters: defaults, maxScanned: 1,
+      fetchPage: async () => ({ items: [post("a")], offset: 0, hasMore: false }),
+    });
+    expect(result.truncated).toBe(false);
+  });
+
   it("stops at the maximum, skips duplicates and reports truncation", async () => {
     const fetchPage = vi
       .fn()

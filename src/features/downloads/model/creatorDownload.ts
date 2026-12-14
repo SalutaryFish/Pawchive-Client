@@ -126,40 +126,33 @@ export async function scanCreatorDownloadPosts({
   const matched: PostSummary[] = [];
   const seen = new Set<string>();
   let offset = 0;
-  let scanned = 0;
-  let truncated = false;
+  // Count fetched rows against the budget even if the upstream feed
+  // repeats a page. Progress still reports unique posts.
+  let remaining = Math.max(0, Math.floor(maxScanned));
+  let truncated = remaining === 0;
 
-  for (;;) {
+  while (remaining > 0) {
     const page = await fetchPage({ service, creatorId, offset, signal });
-    for (let index = 0; index < page.items.length; index += 1) {
-      const post = page.items[index];
+    for (const [index, post] of page.items.entries()) {
+      remaining -= 1;
       const key = `${post.service}:${post.user}:${post.id}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      scanned += 1;
-      if (!postMatchesCreatorDownload(post, filters)) continue;
-      matched.push(post);
-      if (matched.length >= limit) {
-        truncated = true;
+      if (!seen.has(key)) {
+        seen.add(key);
+        if (postMatchesCreatorDownload(post, filters)) matched.push(post);
+      }
+      if (matched.length >= limit || remaining === 0) {
+        truncated = matched.length >= limit || page.hasMore || index + 1 < page.items.length;
         break;
       }
     }
-    onProgress?.(scanned, matched.length);
-    if (
-      matched.length >= limit ||
-      !page.hasMore ||
-      scanned >= maxScanned ||
-      page.items.length === 0
-    ) {
-      if (scanned >= maxScanned && matched.length < limit) truncated = true;
-      break;
-    }
+    onProgress?.(seen.size, matched.length);
+    if (matched.length >= limit || !page.hasMore || page.items.length === 0) break;
     offset = page.offset + pageSize;
   }
 
   return {
     posts: sortCreatorDownloadPosts(matched, filters.order),
-    scanned,
+    scanned: seen.size,
     truncated,
   };
 }

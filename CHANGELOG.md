@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Count duplicate feed entries toward the scan limit so repeated pages cannot
+  keep a creator download running indefinitely.
 - Check embedded images for private hosts, embedded credentials and unsafe
   ports.
 - Reject partial and empty media before caching or converting it, and ignore
