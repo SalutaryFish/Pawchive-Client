@@ -70,4 +70,8 @@ describe("hash router", () => {
     expect(routeTitle({ name: "search" })).toBe("Search");
     expect(routeTitle({ name: "post" })).toBe("Post");
   });
+
+  it.each(["1.5", "-1", "9007199254740993"])("rejects invalid playlist ID %s", (id) => {
+    expect(parseRoute("#/playlist/" + id)).toEqual({ name: "home" });
+  });
 });
