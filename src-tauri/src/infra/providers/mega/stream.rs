@@ -48,6 +48,19 @@ impl MegaStream {
         })
     }
 
+    pub(crate) async fn read_prefix(&self, limit: usize) -> AppResult<Vec<u8>> {
+        let length = self.file.size.min(limit as u64);
+        if length == 0 {
+            return Ok(Vec::new());
+        }
+        let mut reader = self.open(0, length - 1).await?;
+        let mut bytes = Vec::with_capacity(length as usize);
+        while let Some(chunk) = reader.next_chunk().await? {
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }
+
     pub async fn open(&self, start: u64, end: u64) -> AppResult<MegaReader> {
         match MegaReader::open(&self.client, &self.file, start, end).await {
             Ok(reader) => Ok(reader),

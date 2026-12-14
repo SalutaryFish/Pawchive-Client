@@ -114,6 +114,38 @@ mod tests {
         assert_eq!(attributes["s"], 123);
     }
 
+    #[tokio::test]
+    async fn reads_decrypted_image_prefix_only() {
+        use wiremock::{matchers::header, Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        let file = MegaFile {
+            size: 100,
+            name: "test.gif".into(),
+            download_url: server.uri(),
+            key: [1; 16],
+            nonce: [2; 8],
+        };
+        let mut data = b"GIF89a\x03\x00\x02\x00".to_vec();
+        data.resize(64, 0);
+        ctr_cipher(&file.key, &file.nonce, 0)
+            .unwrap()
+            .apply_keystream(&mut data);
+        Mock::given(header("range", "bytes=0-63"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(data))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let link = MegaLink {
+            handle: "test".into(),
+            key: String::new(),
+        };
+        let stream = MegaStream::new(reqwest::Client::new(), link, file);
+        let bytes = stream.read_prefix(64).await.unwrap();
+        assert_eq!(bytes.len(), 64);
+        let size = imagesize::blob_size(&bytes).unwrap();
+        assert_eq!((size.width, size.height), (3, 2));
+    }
+
     #[test]
     fn decrypts_a_seeked_counter_range() {
         let key = [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];

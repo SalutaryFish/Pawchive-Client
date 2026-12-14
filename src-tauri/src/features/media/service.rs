@@ -60,32 +60,41 @@ impl MediaService {
         self.resolve_inner(url, true).await
     }
 
+    async fn mega_stream(
+        &self,
+        url: &str,
+        refresh: bool,
+    ) -> AppResult<crate::infra::providers::mega::MegaStream> {
+        let decrypted = self.state.mega.decrypt_link(url).await?;
+        let source = decrypted.as_deref().unwrap_or(url);
+        let file = if refresh {
+            self.state.mega.resolve_fresh(url).await?
+        } else {
+            self.state.mega.resolve(url).await?
+        };
+        let stream = if crate::infra::providers::mega::parse_folder_file_link(source).is_some() {
+            crate::infra::providers::mega::MegaStream::new_folder(
+                self.state.mega.clone(),
+                source.to_string(),
+                file,
+            )?
+        } else {
+            let link = crate::infra::providers::mega::parse_file_link(source)
+                .ok_or_else(|| AppError::Validation("not a MEGA file link".into()))?;
+            crate::infra::providers::mega::MegaStream::new(
+                self.state.mega.client_clone(),
+                link,
+                file,
+            )
+        };
+        Ok(stream)
+    }
+
     async fn resolve_inner(&self, url: &str, refresh: bool) -> AppResult<ResolvedMediaInfo> {
         match crate::infra::providers::resolution_kind(url) {
             crate::infra::providers::ResolutionKind::Mega => {
-                let decrypted = self.state.mega.decrypt_link(url).await?;
-                let source = decrypted.as_deref().unwrap_or(url);
-                let file = if refresh {
-                    self.state.mega.resolve_fresh(url).await?
-                } else {
-                    self.state.mega.resolve(url).await?
-                };
-                let stream =
-                    if crate::infra::providers::mega::parse_folder_file_link(source).is_some() {
-                        crate::infra::providers::mega::MegaStream::new_folder(
-                            self.state.mega.clone(),
-                            source.to_string(),
-                            file.clone(),
-                        )?
-                    } else {
-                        let link = crate::infra::providers::mega::parse_file_link(source)
-                            .ok_or_else(|| AppError::Validation("not a MEGA file link".into()))?;
-                        crate::infra::providers::mega::MegaStream::new(
-                            self.state.mega.client_clone(),
-                            link,
-                            file.clone(),
-                        )
-                    };
+                let stream = self.mega_stream(url, refresh).await?;
+                let file = stream.file.clone();
                 let local_url = self.state.media_server.register_mega(stream);
                 return Ok(ResolvedMediaInfo {
                     url: local_url,
@@ -220,6 +229,21 @@ impl MediaService {
     /// Read just enough of an image to detect its dimensions.
     pub(crate) async fn image_dimensions(&self, url: &str) -> AppResult<Option<MediaDimensions>> {
         let resolution = crate::infra::providers::resolution_kind(url);
+        if resolution == crate::infra::providers::ResolutionKind::Mega {
+            let stream = self.mega_stream(url, false).await?;
+            let bytes = tokio::time::timeout(
+                Duration::from_secs(12),
+                stream.read_prefix(MAX_HEADER_BYTES),
+            )
+            .await
+            .map_err(|_| AppError::Timeout)??;
+            return Ok(imagesize::blob_size(&bytes)
+                .ok()
+                .map(|size| MediaDimensions {
+                    width: size.width,
+                    height: size.height,
+                }));
+        }
         if resolution == crate::infra::providers::ResolutionKind::Proton {
             let file = self.state.proton.resolve(url).await?;
             let bytes = self
