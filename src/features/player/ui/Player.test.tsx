@@ -175,6 +175,17 @@ describe("player", () => {
     },
   );
 
+  it("leaves Space available to focused buttons", async () => {
+    render(<Player />);
+    const video = document.querySelector("video") as HTMLVideoElement;
+    await waitFor(() => expect(video.src).toBe(item.url));
+    Object.defineProperty(video, "paused", { configurable: true, value: false });
+    const button = screen.getByLabelText("Pause");
+    button.focus();
+    expect(fireEvent.keyDown(button, { key: " " })).toBe(true);
+    expect(usePlayerStore.getState().playing).toBe(true);
+  });
+
   it("expands the player with F when minimized", () => {
     render(<Player />);
 

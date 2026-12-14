@@ -20,11 +20,16 @@ export function usePlayerKeyboard({
     const onKey = (event: KeyboardEvent) => {
       const state = usePlayerStore.getState();
       if (!state.currentId) return;
-      if (isEditableTarget(event.target)) return;
+      if (event.defaultPrevented || isEditableTarget(event.target)) return;
       if (document.querySelector('[data-modal-open="true"]')) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       const key = event.key.toLowerCase();
+      if (
+        key === " " &&
+        event.target instanceof Element &&
+        event.target.closest('button, a[href], summary, [role="button"], [role="switch"], [role="checkbox"]')
+      ) return;
       if (key === " " || key === "k") {
         if (event.repeat) return;
         event.preventDefault();

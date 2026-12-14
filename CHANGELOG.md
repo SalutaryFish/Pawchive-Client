@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Let focused controls use Space without toggling playback.
 - Keep Escape, Android Back and keyboard focus in the top dialog, including
   prompts over the image viewer.
 - Keep schedules running in memory when saving fails, warn about unsaved
