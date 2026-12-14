@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { QueueItem } from "../../../shared/types";
 import { api } from "../../../shared/api";
 import { useAppStore } from "../../../app/store";
@@ -10,6 +10,15 @@ import {
   type TriedFallbacks,
 } from "./sourceRecovery";
 import { withProviderPassword } from "../../../shared/lib/providerPasswords";
+
+function matchesSource(video: HTMLVideoElement | null, source: string | null) {
+  return Boolean(
+    video &&
+      source &&
+      video.getAttribute("src") === source &&
+      (!video.currentSrc || video.currentSrc === video.src),
+  );
+}
 
 interface FallbackLog {
   hls: string | null;
@@ -76,7 +85,7 @@ export function useMediaSource({
   const previousItemRef = useRef<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setVideoReady(false);
   }, [item?.id, source, setVideoReady]);
 
@@ -107,6 +116,7 @@ export function useMediaSource({
       resumeRef.current = 0;
     }
     loadedItemRef.current = null;
+    videoRef.current?.pause();
 
     const loadRemote = () => {
       // MEGA links are encrypted pages, while Drive, Dropbox and GoFile hide
@@ -202,18 +212,18 @@ export function useMediaSource({
 
   const retry = useCallback(() => {
     const video = videoRef.current;
-    if (video && Number.isFinite(video.currentTime) && video.currentTime > 0) {
+    if (video && matchesSource(video, source) && Number.isFinite(video.currentTime) && video.currentTime > 0) {
       resumeRef.current = video.currentTime;
     }
     fallbacksRef.current = emptyFallbackLog();
     setError(null);
     setLoading(true);
     setReloadToken((value) => value + 1);
-  }, [fallbacksRef, resumeRef, setError, setLoading, videoRef]);
+  }, [fallbacksRef, resumeRef, setError, setLoading, source, videoRef]);
 
   const onLoadedMetadata = useCallback(() => {
     const video = videoRef.current;
-    if (!video || !item) return;
+    if (!video || !item || !matchesSource(video, source)) return;
     loadedItemRef.current = item.id;
     if (video.videoWidth > 0 && video.videoHeight > 0) {
       setVideoAspect(video.videoWidth / video.videoHeight);
@@ -244,10 +254,12 @@ export function useMediaSource({
     setPosition,
     setVideoAspect,
     settings.resumePlayback,
+    source,
     videoRef,
   ]);
 
   const onError = useCallback(() => {
+    if (!matchesSource(videoRef.current, source)) return;
     const action = decideSourceRecovery({
       code: videoRef.current?.error?.code,
       item,
@@ -379,5 +391,9 @@ export function useMediaSource({
     videoRef,
   ]);
 
-  return { onLoadedMetadata, onError, retry };
+  const onLoadedData = () => {
+    if (matchesSource(videoRef.current, source)) setVideoReady(true);
+  };
+
+  return { onLoadedMetadata, onLoadedData, onError, retry };
 }

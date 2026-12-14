@@ -39,7 +39,7 @@ export function Player() {
   // change before the element has switched sources, so seek/save operations
   // must confirm the element really belongs to the item they refer to.
   const loadedItemRef = useRef<string | null>(null);
-  const [source, setSource] = useState<string | null>(null);
+  const [resolved, setResolved] = useState<{ id: string; url: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [videoAspect, setVideoAspect] = useState<number | null>(null);
@@ -88,6 +88,13 @@ export function Player() {
     const current = queue.find((entry) => entry.id === currentId) ?? null;
     return current && isPlayableMediaKind(current.mediaKind) ? current : null;
   }, [queue, currentId]);
+  // A selection changes during render, before the resolution effect runs.
+  // Never pass the outgoing URL to the new item's playback effect.
+  const itemId = item?.id;
+  const source = resolved && resolved.id === itemId ? resolved.url : null;
+  const setSource = useCallback((url: string | null) => {
+    setResolved(itemId && url ? { id: itemId, url } : null);
+  }, [itemId]);
   const progressKey = item ? playbackProgressKey(item) : null;
   const progressKeys = useMemo(
     () =>
@@ -105,7 +112,7 @@ export function Player() {
     setError,
     setPlaying,
   });
-  const { onLoadedMetadata, onError, retry } = useMediaSource({
+  const { onLoadedMetadata, onLoadedData, onError, retry } = useMediaSource({
     item,
     videoRef,
     resumeRef,
@@ -408,7 +415,7 @@ export function Player() {
       videoReady={videoReady}
       videoStageStyle={videoStageStyle}
       onLoadedMetadata={onLoadedMetadata}
-      onLoadedData={() => setVideoReady(true)}
+      onLoadedData={onLoadedData}
       onDurationChange={(nextDuration) => {
         if (loadedItemRef.current === item.id) setDuration(nextDuration);
       }}

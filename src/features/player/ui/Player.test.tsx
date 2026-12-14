@@ -94,7 +94,7 @@ describe("player", () => {
   it("saves progress before navigating to another page", async () => {
     render(<Player />);
     const video = document.querySelector("video") as HTMLVideoElement;
-    expect(video).not.toBeNull();
+    await waitFor(() => expect(video.src).toBe(item.url));
     Object.defineProperty(video, "currentTime", {
       configurable: true,
       value: 42,
@@ -673,6 +673,37 @@ describe("player", () => {
     });
     fireEvent.loadedMetadata(video);
     await waitFor(() => expect(video.currentTime).toBeCloseTo(40, 1));
+  });
+
+  it("pauses the outgoing track and ignores its metadata during a switch", async () => {
+    const next = { ...item, id: "next", url: item.url + "?next", filePath: "next.mp4" };
+    vi.mocked(api.getProgress).mockResolvedValue(null);
+    let release!: (url: string) => void;
+    vi.mocked(api.validateMedia)
+      .mockResolvedValueOnce(item.url)
+      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    render(<Player />);
+    const video = document.querySelector("video") as HTMLVideoElement;
+    await waitFor(() => expect(video.src).toBe(item.url));
+    fireEvent.loadedMetadata(video);
+    vi.mocked(video.pause).mockClear();
+    vi.mocked(video.play).mockClear();
+    act(() => usePlayerStore.setState({ queue: [item, next], currentId: next.id }));
+    expect(video.pause).toHaveBeenCalled();
+    expect(video.play).not.toHaveBeenCalled();
+    Object.defineProperty(video, "duration", { configurable: true, value: 90 });
+    fireEvent.loadedMetadata(video);
+    expect(usePlayerStore.getState().duration).toBe(0);
+    await act(async () => release(next.url));
+    await waitFor(() => expect(video.src).toBe(next.url));
+    Object.defineProperty(video, "currentSrc", { configurable: true, value: item.url });
+    fireEvent.loadedMetadata(video);
+    fireEvent.error(video);
+    expect(api.resolveMedia).not.toHaveBeenCalled();
+    expect(usePlayerStore.getState().duration).toBe(0);
+    Object.defineProperty(video, "currentSrc", { configurable: true, value: next.url });
+    fireEvent.loadedMetadata(video);
+    expect(usePlayerStore.getState().duration).toBe(90);
   });
 
   it("ignores late playback events from an outgoing queue item", async () => {
