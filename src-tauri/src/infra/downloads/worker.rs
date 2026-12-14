@@ -34,6 +34,7 @@ pub(super) async fn run(
 ) {
     let _permit = tokio::select! {
         _ = token.cancelled() => {
+            remove_active_file(&state, &root, &record).await;
             remove_worker_token(&state, &record.id, &token);
             super::background::download_finished(
                 &state,
@@ -45,6 +46,7 @@ pub(super) async fn run(
         permit = state.download_gate.acquire() => match permit {
             Ok(permit) => permit,
             Err(_) => {
+                remove_active_file(&state, &root, &record).await;
                 finish_error(&state, &app, &record, "download queue is closed").await;
                 remove_worker_token(&state, &record.id, &token);
                 super::background::download_finished(&state, &app, super::background::DownloadOutcome::Failed);
@@ -56,6 +58,7 @@ pub(super) async fn run(
     // Space queued downloads out; the file host rate-limits bursts.
     tokio::select! {
         _ = token.cancelled() => {
+            remove_active_file(&state, &root, &record).await;
             remove_worker_token(&state, &record.id, &token);
             super::background::download_finished(
                 &state,
@@ -127,17 +130,19 @@ pub(super) async fn run(
     super::background::download_finished(&state, &app, outcome);
 }
 
-/// Only remove the partial file while the download record still exists. If the
-/// user deleted the record, its filename may already have been reused.
+/// Only clean up the reservation still owned by this queued or active attempt.
 pub(super) async fn remove_active_file(state: &AppState, root: &Path, record: &DownloadRecord) {
     let db = Arc::clone(&state.db);
     let id = record.id.clone();
-    let exists = blocking(move || db.get_download(&id))
+    let owned = blocking(move || db.get_download(&id))
         .await
         .ok()
         .flatten()
-        .is_some();
-    if exists {
+        .is_some_and(|row| {
+            row.file_path == record.file_path
+                && matches!(row.status.as_str(), "queued" | "downloading")
+        });
+    if owned {
         remove_if_inside(root, Path::new(&record.file_path)).await;
     }
 }

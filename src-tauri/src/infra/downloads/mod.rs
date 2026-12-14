@@ -531,6 +531,13 @@ mod tests {
 
         let moved = tempfile::tempdir().unwrap();
         state.settings.write().unwrap().download_dir = moved.path().to_string_lossy().into();
+        // A stale task must leave a different reservation alone.
+        let other = dir.path().join("other.mp4");
+        std::fs::write(&other, b"unrelated").unwrap();
+        let mut stale = record.clone();
+        stale.file_path = other.to_string_lossy().into_owned();
+        super::worker::remove_active_file(&state, dir.path(), &stale).await;
+        assert!(other.exists());
         super::worker::remove_active_file(&state, dir.path(), &record).await;
         assert!(!partial.exists());
         state.settings.write().unwrap().download_dir.clear();
