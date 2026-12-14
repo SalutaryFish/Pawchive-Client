@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Use the correct local time in backup filenames with long timezone names.
 - Retry a temporary scheduled scan failure once after 15 minutes. Never
   automatically repeat a possibly partial download queue.
 - Use the added date for search ordering when a post has no publication date.
