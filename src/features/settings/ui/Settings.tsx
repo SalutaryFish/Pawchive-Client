@@ -239,7 +239,7 @@ export function SettingsPage() {
     setClearingCache(true);
     try {
       const count = await api.clearMediaCache();
-      toast("success", "Media cache cleared", `${count} file${count === 1 ? "" : "s"} removed.`);
+      toast("info", "Media cache cleanup", `${count} file${count === 1 ? "" : "s"} removed. Files with active links are kept.`);
     } catch (error) {
       reportError(error, "Could not clear the media cache");
     } finally {
@@ -883,7 +883,8 @@ export function SettingsPage() {
           <div className="flex items-center justify-between gap-3 pt-1">
             <p className="text-[10px] leading-relaxed text-muted">
               API cache stays in memory. Viewed media is stored on disk and the
-              oldest files are removed at the media cache limit.
+              oldest files are removed at the media cache limit. Clear keeps
+              files linked in this session. Restart and clear again to release them.
             </p>
             <Button
               variant="secondary"

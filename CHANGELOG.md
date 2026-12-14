@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Explain when clearing the cache keeps files with active links.
 - Keep cache cleanup from removing a newly registered playback or transcode
   file.
 - Restore keyboard focus to the opener after closing a dialog with an auto-
