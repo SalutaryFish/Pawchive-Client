@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Load inline images through the media server so DNS and redirect checks
+  apply. Unavailable images retain their alternative text.
 - Keep long Unicode download filenames within filesystem limits.
 - Read MEGA image dimensions from a limited decrypted range.
 - Explain how to retry a failed scheduled download and check for partially

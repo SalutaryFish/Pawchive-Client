@@ -73,9 +73,8 @@ Out of scope:
   written to disk, and are never exposed to the frontend after submission.
   A remembered session is stored in `account.json` with owner-only permissions
   on Unix.
-- The webview Content Security Policy permits images and media only from the
-  Pawchive hosts plus local `data:`/`blob:` URLs. The frontend does not call the
-  public API directly; it uses Tauri IPC.
+- The webview allows remote media and the local media server. Public archive
+  API calls go through Tauri IPC.
 
 ### Remote content
 
@@ -83,8 +82,10 @@ Out of scope:
   backend with an allowlist of tags, attributes and URL schemes before they
   reach React. Scripts, event handlers, iframes and `javascript:` URLs are
   removed.
-- `dangerouslySetInnerHTML` is used only for this already-sanitized content.
-  All other API text is rendered as ordinary React text.
+- Sanitized HTML is parsed in an inert template. Inline images are attached
+  without remote sources and loaded through the loopback media server after
+  Rust validates the request. Unresolvable images keep their alternative text.
+  Other API text is rendered as ordinary React text.
 - External links are opened through a validated backend command, never by
   navigating the application webview.
 - Media URLs are validated against the Pawchive file host immediately before
