@@ -25,6 +25,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Performance
 
+- Enforce the 512-entry provider cache limit after loading Nextcloud folders.
 - Resolved post attachments are reused after starting playback from a card, so
   opening the same post no longer resolves its provider links a second time.
 - Provider downloads reuse the metadata resolved while queueing when it is

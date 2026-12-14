@@ -82,6 +82,21 @@ impl<T> Timed<T> {
     }
 }
 
+/// Evict once per listing instead of scanning the cache for each child.
+fn trim_resolved_media(cache: &mut HashMap<String, Timed<RemoteMedia>>) {
+    cache.retain(|_, hit| hit.fresh(RESOLVE_TTL));
+    let excess = cache.len().saturating_sub(RESOLVE_CACHE_MAX);
+    if excess == 0 {
+        return;
+    }
+    let mut entries: Vec<_> = cache.iter().map(|(key, hit)| (hit.at, key)).collect();
+    let (oldest, _, _) = entries.select_nth_unstable(excess);
+    let evict: Vec<_> = oldest.iter().map(|(_, key)| (*key).clone()).collect();
+    for key in evict {
+        cache.remove(&key);
+    }
+}
+
 /// Shared resolver and short-lived cache for Google Drive, Dropbox, GoFile
 /// and Nextcloud.
 pub struct RemoteResolver {
@@ -139,17 +154,6 @@ impl RemoteResolver {
         let media = self.resolve_uncached(&key).await?;
         if cacheable {
             let mut cache = self.cache.lock().await;
-            cache.retain(|_, hit| hit.fresh(RESOLVE_TTL));
-            while cache.len() >= RESOLVE_CACHE_MAX {
-                let Some(oldest) = cache
-                    .iter()
-                    .min_by_key(|(_, hit)| hit.at)
-                    .map(|(key, _)| key.clone())
-                else {
-                    break;
-                };
-                cache.remove(&oldest);
-            }
             cache.insert(
                 key,
                 Timed {
@@ -157,6 +161,7 @@ impl RemoteResolver {
                     at: Instant::now(),
                 },
             );
+            trim_resolved_media(&mut cache);
         }
         Ok(media)
     }
@@ -200,6 +205,7 @@ impl RemoteResolver {
                 }
             }
         }
+        trim_resolved_media(&mut cache);
     }
 
     /// Drop cached media for a Nextcloud share after its password changes.
@@ -1356,6 +1362,21 @@ mod tests {
         assert_eq!(resolved.name, "clip.mp4");
         assert_eq!(resolved.size, 42);
         assert_eq!(resolved.url, media.url);
+
+        let files = (0..=RESOLVE_CACHE_MAX)
+            .map(|index| nextcloud::NextcloudFile {
+                name: format!("{index}.mp4"),
+                url: format!("{url}&id={index}"),
+                kind: MediaKind::Video,
+                media: Some(media.clone()),
+            })
+            .collect();
+        remote
+            .cache_nextcloud_expansion(&nextcloud::NextcloudExpansion::Folder(files))
+            .await;
+        let cache = remote.cache.lock().await;
+        assert_eq!(cache.len(), RESOLVE_CACHE_MAX);
+        assert!(cache.contains_key(&format!("{url}&id={RESOLVE_CACHE_MAX}")));
     }
 
     #[tokio::test]
