@@ -25,7 +25,7 @@ export function isPlayableMediaKind(kind: MediaKind): boolean {
 export function playbackProgressKey(item: Pick<QueueItem, "url" | "filePath">): string {
   const storedPath = item.filePath.replace(/\\/g, "/").replace(/^\/+/, "");
   const absolutePath =
-    /^(?:Users|var|private|home|tmp|Volumes|mnt)\//i.test(storedPath) ||
+    /^(?:Users|var|private|home|tmp|Volumes|mnt|storage|sdcard|data\/(?:user|data|media))\//i.test(storedPath) ||
     /^[a-z]:\//i.test(storedPath);
   if (storedPath && !absolutePath && !/^https?:\/\//i.test(storedPath)) {
     return storedPath;

@@ -23,6 +23,15 @@ describe("playback progress key", () => {
     ).toBe("aa/bb/clip.mp4");
   });
 
+  it.each(["/storage/emulated/0", "/sdcard", "/data/user/0", "/data/data"])(
+    "uses the archive key for Android downloads under %s",
+    (root) => {
+      const url = "https://file.pawchive.pw/data/aa/bb/clip.mp4";
+      expect(playbackProgressKey({ url, filePath: root + "/Movies/clip.mp4" }))
+        .toBe("aa/bb/clip.mp4");
+    },
+  );
+
   it("falls back to a normalized local path", () => {
     expect(
       playbackProgressKey({

@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Share playback progress between Android downloads and the corresponding
+  posts.
 - Return to Play after a browser denies autoplay and ignore obsolete playback
   failures.
 - Prevent delayed resume reads from undoing a seek or a newer saved position.
