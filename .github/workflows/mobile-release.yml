@@ -48,6 +48,7 @@ jobs:
   android:
     needs: resolve
     name: Android release APKs
+    environment: android-signing
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

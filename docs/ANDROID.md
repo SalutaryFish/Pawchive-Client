@@ -153,7 +153,11 @@ npm run android:bundle
 ## Signing
 
 Local release APKs are unsigned. Before tagging, configure the following
-GitHub Actions secrets from the same backed-up release key on every run.
+GitHub Actions secrets in the `android-signing` environment from the same
+backed-up release key on every run. The environment permits `v*` tags and
+manual runs from `main`. Only run the workflow from a reviewed ref that
+includes the persistent signing step. Old tags can contain obsolete signing
+logic. Never rerun those workflows to release an update.
 
 - `ANDROID_KEYSTORE_BASE64` contains the base64-encoded keystore.
 - `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
@@ -200,7 +204,7 @@ apksigner sign \
 ```
 
 Never commit a `.jks`/`.keystore` file or its passwords. For CI, pass the
-keystore and passwords through repository secrets and sign after the build.
+keystore and passwords through environment secrets and sign after the build.
 
 ## Install on a device
 
@@ -210,8 +214,17 @@ adb install -r "Pawchive_1.0.3_android-arm64.apk"
 
 Android requires a compatible signing identity for in-place updates.
 Older APKs signed with per-run keys may not be upgradable with the new key.
-Back up settings and offline files before considering a reinstall. Uninstalling
-removes app-specific data.
+The published 1.0.8 and 1.0.9 arm64 certificates differ. A new release
+key cannot update those installations in place. Do not uninstall an older
+version until the user has verified a backup outside app storage. Export
+whatever the installed version supports, copy offline files separately,
+and verify the backup on another device. Older builds cannot export new
+backup fields. Keep the installation if irreplaceable data cannot be
+exported. Uninstalling removes app-specific data.
+
+Check both APKs with `apksigner verify --print-certs`. Compare the SHA-256
+digest with the offline certificate before distribution. Keep encrypted
+keystore copies and the recovery password in separate, backed-up locations.
 
 ## Android behavior
 
