@@ -703,7 +703,14 @@ mod tests {
         );
         let mut re_added = first.clone();
         re_added.thumbnail_url = None;
-        db.add_playlist_item(playlist.id, &re_added).unwrap();
+        re_added.service = "fanbox".into();
+        re_added.creator_id = "7".into();
+        re_added.post_id = "8".into();
+        let updated = db.add_playlist_item(playlist.id, &re_added).unwrap();
+        assert_eq!(updated.id, saved_first.id);
+        assert_eq!(updated.service, "fanbox");
+        assert_eq!(updated.creator_id, "7");
+        assert_eq!(updated.post_id, "8");
         assert_eq!(
             db.get_playlist(playlist.id)
                 .unwrap()

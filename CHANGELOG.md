@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Refresh the creator and post link when adding the same file from a
+  different post.
 - Stop stalled FFmpeg discovery and metadata probes on timeout or
   cancellation.
 - Show an informational message when a playlist queues no downloads.

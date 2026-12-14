@@ -141,6 +141,9 @@ impl Db {
                      FROM playlist_items WHERE playlist_id = ?1)
                  )
                  ON CONFLICT(playlist_id, media_path) DO UPDATE SET
+                    service = excluded.service,
+                    creator_id = excluded.creator_id,
+                    post_id = excluded.post_id,
                     media_url = excluded.media_url,
                     title = excluded.title,
                     creator_name = excluded.creator_name,
