@@ -249,4 +249,17 @@ describe("creator download schedules", () => {
       expect.objectContaining({ skipExisting: false }),
     );
   });
+
+  it("realigns future clock times after travel and keeps overdue catch-up", () => {
+    const schedule = createCreatorDownloadSchedule({
+      creator: { service: "patreon", id: "42", name: "Ada" },
+      filters, frequency: "daily", time: "09:00", weekday: 1,
+    });
+    const shifted = { ...schedule, nextRunAt: schedule.nextRunAt + 3600000 };
+    const due = { ...schedule, id: "due", nextRunAt: Date.now() - 60000 };
+    localStorage.setItem(DOWNLOAD_SCHEDULES_KEY, JSON.stringify([shifted, due]));
+    expect(loadSchedules().map((row) => row.nextRunAt)).toEqual([
+      schedule.nextRunAt, due.nextRunAt,
+    ]);
+  });
 });

@@ -24,6 +24,8 @@ export interface CreatorDownloadSchedule {
   enabled: boolean;
   createdAt: number;
   lastRunAt: number | null;
+  /** Anchor for recalculating the next local time after travel or edits. */
+  scheduledFrom?: number;
   nextRunAt: number;
 }
 
@@ -102,6 +104,9 @@ function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {
     ? Math.min(6, Math.max(0, Math.floor(raw.weekday)))
     : 1;
   const now = Date.now();
+  const anchor = raw.scheduledFrom ?? raw.lastRunAt ?? raw.createdAt;
+  const scheduledFrom = typeof anchor === "number" && Number.isFinite(anchor) ? anchor : now;
+  const nextLocal = computeNextRun(scheduledFrom, frequency, time, weekday);
   return {
     id:
       typeof raw.id === "string" && raw.id
@@ -140,9 +145,13 @@ function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {
       typeof raw.lastRunAt === "number" && Number.isFinite(raw.lastRunAt)
         ? raw.lastRunAt
         : null,
+    scheduledFrom,
+    // Preserve overdue work. Recompute from a stable anchor, never "now",
+    // or a clock that moved forward could skip straight past today's run.
     nextRunAt: typeof nextRunAt === "number" && Number.isFinite(nextRunAt)
+      && (nextRunAt <= now || (raw.scheduledFrom === undefined && nextLocal < now))
       ? nextRunAt
-      : computeNextRun(now, frequency, time, weekday),
+      : nextLocal,
   };
 }
 
@@ -221,6 +230,7 @@ export function createCreatorDownloadSchedule({
     enabled: true,
     createdAt: now,
     lastRunAt: null,
+    scheduledFrom: now,
     nextRunAt: computeNextRun(now, frequency, time, weekday),
   };
   saveSchedules([...loadSchedules(), schedule]);
@@ -262,6 +272,7 @@ export function updateScheduleSettings(
               toDate: "",
               skipExisting: settings.filters.skipExisting !== false,
             },
+            scheduledFrom: now,
             nextRunAt: computeNextRun(
               now,
               settings.frequency,
@@ -284,6 +295,7 @@ export function markScheduleRun(id: string, ranAt = Date.now()): void {
       schedule.id === id
         ? {
             ...schedule,
+            scheduledFrom: ranAt,
             lastRunAt: ranAt,
             nextRunAt: computeNextRun(
               ranAt,

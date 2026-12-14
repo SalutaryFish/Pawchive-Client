@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Adjust future scheduled downloads to local time after a timezone change
+  while preserving overdue runs.
 - Keep Google Drive, Dropbox and MEGA folder links when a listing request
   fails.
 - Explain when clearing the cache keeps files with active links.
