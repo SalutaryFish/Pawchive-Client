@@ -37,6 +37,7 @@ import {
   availableImages,
   imageMedia,
   isArchiveAttachmentBlocked,
+  isUnimportedPreview,
   loadPostMedia,
   playableMedia,
 } from "../model/postMedia";
@@ -148,8 +149,7 @@ function PostDetailContent({
     refetchPost,
     refetchAttachments,
   } = usePostMedia(service, creatorId, postId);
-  const isNotImportedPost =
-    detail?.post.origin?.trim().toLowerCase() === "kemono";
+  const isNotImportedPost = isUnimportedPreview(detail);
   const pawchiveAttachmentBlocked = useCallback(
     (attachment: Attachment) => isArchiveAttachmentBlocked(detail, attachment),
     [detail],

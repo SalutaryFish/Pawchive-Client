@@ -163,6 +163,14 @@ export function availableImages(
   );
 }
 
+/** The archive can retain the Kemono origin after importing the full post. */
+export function isUnimportedPreview(detail: PostDetail | undefined): boolean {
+  return (
+    detail?.post.origin?.trim().toLowerCase() === "kemono" &&
+    detail.post.has_full !== true
+  );
+}
+
 /**
  * Unimported Kemono previews only disable Pawchive-hosted non-image files.
  * Direct URLs, cloud links and images stay usable.
@@ -172,7 +180,7 @@ export function isArchiveAttachmentBlocked(
   attachment: Attachment,
 ): boolean {
   return (
-    detail?.post.origin?.trim().toLowerCase() === "kemono" &&
+    isUnimportedPreview(detail) &&
     attachment.provider === "pawchive" &&
     attachment.kind !== "image"
   );

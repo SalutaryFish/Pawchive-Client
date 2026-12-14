@@ -197,7 +197,7 @@ describe("post detail", () => {
     expect(screen.queryByText("loading provider info…")).not.toBeInTheDocument();
   });
 
-  it("keeps cloud attachments usable on an unimported post", async () => {
+  it.each([true, false, undefined])("Kemono has_full=%s", async (hasFull) => {
     vi.mocked(api.getPost).mockResolvedValue({
       post: {
         id: "99",
@@ -215,6 +215,8 @@ describe("post detail", () => {
         next: null,
         prev: null,
         origin: "kemono",
+        preview_state: "pending",
+        has_full: hasFull,
       },
       attachments: [
         {
@@ -258,12 +260,20 @@ describe("post detail", () => {
     expect(
       screen.getByText("archive.jpg").closest("[data-disabled]"),
     ).toBeNull();
-    expect(
-      screen.getByText("archive.mp4").closest("[data-disabled]"),
-    ).toHaveAttribute("data-disabled", "true");
+    const archiveVideo = screen
+      .getByText("archive.mp4")
+      .closest("[data-disabled]");
+    const warning = screen.queryByText(/haven't archived this post yet/i);
+    if (hasFull) {
+      expect(warning).toBeNull();
+      expect(archiveVideo).toBeNull();
+    } else {
+      expect(warning).toBeInTheDocument();
+      expect(archiveVideo).toHaveAttribute("data-disabled", "true");
+    }
     expect(screen.getByText("drive.mp4").closest("[data-disabled]")).toBeNull();
     expect(screen.getByLabelText("Download archive.jpg")).toBeInTheDocument();
-    expect(screen.getByLabelText("Download")).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Download")).toHaveLength(hasFull ? 2 : 1);
     expect(screen.getByRole("button", { name: "Play media" })).toBeInTheDocument();
   });
 

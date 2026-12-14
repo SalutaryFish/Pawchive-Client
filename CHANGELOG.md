@@ -14,6 +14,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Show fully archived Kemono posts as imported and keep their media available
+  in feeds and post details.
 - Retry cache pruning automatically after closing protected media.
 - Check overdue schedules immediately when returning to Pawchive.
 - Use the correct local time in backup filenames with long timezone names.

@@ -271,13 +271,14 @@ impl Post {
         files
     }
 
-    /// Posts relayed from Kemono are previews that Pawchive has not archived.
-    /// Everything else (including older records with no `origin`) is imported.
+    /// A full import can retain its Kemono origin and pending preview state.
+    /// Keep treating older records without an origin as imported.
     pub fn is_imported(&self) -> bool {
-        self.origin
-            .as_deref()
-            .map(|origin| !origin.trim().eq_ignore_ascii_case("kemono"))
-            .unwrap_or(true)
+        self.has_full == Some(true)
+            || self
+                .origin
+                .as_deref()
+                .is_none_or(|origin| !origin.trim().eq_ignore_ascii_case("kemono"))
     }
 
     /// Imported posts with `has_full: false` are missing at least one file

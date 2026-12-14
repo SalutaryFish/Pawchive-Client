@@ -189,6 +189,9 @@ Changing any shape requires an explicit migration.
   GoFile folders are walked recursively with pagination. Nextcloud public
   shares use the modern `/public.php/dav/files/<token>` endpoint and fall back
   to `/public.php/webdav`; folders are walked recursively up to eight levels.
+- `has_full: true` marks a post as imported even when its origin is Kemono
+  and its preview state is still pending. Kemono posts with a false or
+  missing full flag retain preview behavior.
 - Unimported posts only disable Pawchive-hosted non-image attachments. Their
   cloud-drive, direct and Pawchive image attachments stay visible and usable.
 - When Show filtered posts applies, general feeds, Popular and Search keep

@@ -118,6 +118,29 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_fully_archived_kemono_posts() {
+        let cfg = crate::shared::config::PawchiveConfig::default();
+        for name in ["image.jpg", "video.mp4"] {
+            let post: Post = serde_json::from_value(serde_json::json!({
+                "id": "1",
+                "origin": "kemono",
+                "preview_state": "pending",
+                "has_full": true,
+                "file": {"name": name, "path": format!("/aa/bb/{name}")}
+            }))
+            .unwrap();
+            let summary = PostSummary::from_post(&cfg, &post, None);
+            assert!(summary.imported);
+            assert!(!summary.unavailable);
+            assert!(!post.exceeds_archive_limit());
+            assert_eq!(
+                post.has_available_non_image_attachment(),
+                name == "video.mp4"
+            );
+        }
+    }
+
+    #[test]
     fn treats_kemono_previews_as_unimported() {
         let preview: Post = serde_json::from_value(serde_json::json!({
             "id": "1",
