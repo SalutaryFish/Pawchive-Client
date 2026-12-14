@@ -3,7 +3,7 @@
 Preserve these interfaces during refactors. Coordinate changes across Rust,
 TypeScript, persisted data and tests.
 
-## Tauri commands (74)
+## Tauri commands (78)
 
 Settings/system: `get_settings`, `save_settings`, `get_config`,
 `check_for_update`, `open_external`, `set_status_bar_hidden`,
@@ -25,7 +25,8 @@ Playlists: `list_playlists`, `get_playlist`, `create_playlist`, `rename_playlist
 `delete_playlist`, `list_playlist_items`, `add_playlist_item`,
 `remove_playlist_item`, `reorder_playlist_items`.
 
-Downloads: `start_download`, `download_post`, `download_playlist`,
+Downloads: `pause_download`, `prioritize_download`, `download_concurrency`,
+`arm_download_wake`, `start_download`, `download_post`, `download_playlist`,
 `download_creator_posts`, `cancel_download`, `delete_download`, `retry_download`,
 `clear_completed_downloads`, `clear_all_downloads`, `list_downloads`,
 `open_downloads_folder`, `request_notification_permission`.
@@ -139,6 +140,20 @@ remounts, the fixed search route key and scroll restoration.
 
 ## Browser storage
 
+- `pawchive-unfinished-v1` holds at most 20 unfinished audio and video
+  entries for 180 days when playback resume is enabled. It excludes URLs
+  with queries, fragments or credentials. Dismissing a card preserves the
+  underlying playback position.
+- `pawchive-favorite-update:<service>:<id>` stores an archive update timestamp
+  for a favorite. A newer timestamp prompts a visible card to check the
+  newest page. A newer post earns the New posts badge. Opening the posts tab
+  without a search acknowledges the update.
+- `pawchive-desktop-download-wake` stores the local opt-in for scheduled
+  reopening. It defaults to off and stays out of exported settings.
+- Queue entries may include `offlineOnly`. Legacy entries omit it and keep
+  their existing recovery policy. Offline entries may refresh the local
+  loopback URL but cannot switch to a remote source.
+
 - `localStorage["pawchive-player"]` — persisted queue and current id only.
   Items before the current item are dropped when saving and hydrating.
 - `localStorage["pawchive-creator-filter:<service>:<creatorId>"]` — per-creator
@@ -205,8 +220,19 @@ Changing any shape requires an explicit migration.
 - Loopback media URLs support HTTP Range, HEAD, ETag and provider headers.
 - Cache directory: `app_data/media-cache`; hashed filenames, atomic `.part-*`
   writes, size pruning.
-- Downloads: global concurrency gate, unique destination reservation,
-  cancellation tokens and partial-file cleanup.
+- `list_downloads(offline: true)` returns completed records without remote
+  thumbnail lookups. The offline view groups creator and post identifiers,
+  looks up creator details in SQLite and uses local images and video frames.
+- The download gate defaults to one slot. `download_concurrency` reads or
+  sets the device-local SQLite key `parallel_downloads` from 1 to 4. Lowering
+  it lets existing transfers finish. Priority moves a waiting item to the front.
+- `pause_download` drains the worker and sets `paused`. Use `retry_download`
+  to resume. Bulk retry includes failed items only. For HTTP responses with
+  a strong ETag and known length, private `download-parts` files survive a
+  pause, interruption or failure. Resume requires an exact suffix and the
+  original validator and size. Other transfers restart. Staging and publishing
+  can temporarily require space for two copies. Cancel, delete and clear
+  discard the relevant staged bytes. Completed files survive a list clear.
 - Mobile background downloads: while the download map is non-empty, Android
   runs a `dataSync` foreground service with a quiet notification and iOS holds
   a `UIApplication` background task. iOS still limits total background time.
@@ -237,8 +263,13 @@ Changing any shape requires an explicit migration.
   Each schedule's settings can change its time, media types, limits, keywords
   and skip-existing behavior. The foreground scheduler checks on startup,
   focus, page restoration and visibility changes as well as once a minute.
-  Already queued transfers use the native download service. Closing the app
-  does not create a native scheduled job.
+  Already queued transfers use the native download service. With scheduled
+  reopening enabled, `arm_download_wake` receives the earliest enabled due
+  time in Unix seconds or null. A normal desktop quit starts a lightweight
+  waiting process for that login session. It reopens the app at the due time
+  or after the machine resumes. A manual start invalidates the previous timer.
+  No startup service is installed. After logout, restart or force quit, open
+  Pawchive to catch up. Mobile schedules continue to check on resume.
 - Clearing completed or all downloads removes database records; completed
   media files stay on disk. Only partial files from non-completed records are
   removed.

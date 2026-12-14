@@ -8,14 +8,13 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Optionally reopen the desktop app for the next scheduled download after a normal quit.
+- Check visible favorites for new posts when the archive update time changes.
 - Browse completed files by post and creator in the offline library.
 - Pause transfers, prioritize queued files and choose one to four simultaneous downloads.
 - Resume verified HTTP prefixes after pauses, connection failures and restarts.
-
 - Resume unfinished audio and video from Home and use picture-in-picture on supported webviews.
-- Flag favorites when the archive reports a newer update.
 - Sort search results across loaded pages and scan beyond empty filtered pages.
-
 - Opt into library backups in Settings. Merge playlists, resume positions,
   paused schedules and completed download records without replacing local
   library entries. Copy media files separately.

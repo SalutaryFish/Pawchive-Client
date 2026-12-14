@@ -113,3 +113,15 @@ resume-position behavior. Actual decode support is verified manually per
 platform using the smoke-test checklist in
 [PACKAGING.md](PACKAGING.md). Unsupported files should be opened in a dedicated
 media player.
+
+## Continue watching and picture-in-picture
+
+When playback resume is enabled, Home shows unfinished audio and video after
+five seconds of progress. The final eight seconds count as finished. Only
+stable links with a known duration go on the shelf. A dismissal removes the
+card and preserves the saved position. Replaying the item can add it back.
+
+For supported videos, expand the player and choose Picture-in-picture. The
+control uses the native webview presentation mode or standard browser API.
+It stays hidden when neither API is available. OS policy can still deny the
+request. The same video element and playback position are retained.

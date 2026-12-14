@@ -33,10 +33,38 @@ Record the following on each platform before a release.
 | Startup | Time from process launch to the first `frontend requested configuration` debug log | Should remain under ~2 s on an SSD; the creator index sync runs in the background and must not block the UI. |
 | Navigation | Record input to the next painted frame in the Performance panel. | Aim for under 100 ms excluding network. Navigation logs include time spent on the previous screen. |
 | Search | `[pawchive:perf] search results` marks | Debounce is 350 ms; measure the network + IPC portion after the debounce. |
-| Scrolling | DevTools Performance panel while scrolling Discover/Creators | Virtualized grids should keep DOM node counts roughly constant as the list grows. |
+| Scrolling | DevTools Performance panel while scrolling Discover/Creators | Cards stay in document flow. Compare frame times and heap growth with identical page counts. |
 | Thumbnail rendering | DevTools Network + Performance | Check lazy loading and inspect cache headers on repeat visits. Caching depends on the host and source. |
 | Memory | DevTools Memory → heap snapshot after browsing 20+ posts and playing media | Memory should plateau rather than grow with every page. Media is streamed, not buffered in the backend. |
 | Media playback | Play an MP4 and an MP3, seek repeatedly, toggle fullscreen and expand | No long stalls; Range requests return `206`; unsupported containers show a clear error. |
+
+## Large directory benchmark
+
+Run `npm run build` and then `node scripts/benchmark-creators.mjs` with
+Playwright and its Chromium browser available to Node. For an installation
+outside the checkout, point `NODE_PATH` to that installation's `node_modules`.
+The script starts a local preview on port 15443, supplies synthetic creator
+data, substitutes external images and closes the preview after both runs.
+Run on an idle machine for more consistent results.
+
+On December 14, 2026 a production frontend build ran in headless Chromium on
+macOS using synthetic IPC responses and placeholder images. Each run loaded
+20 pages of 60 creators, collected the JavaScript heap after garbage collection
+and scrolled from bottom to top in 100 animation frames.
+
+| Viewport | First grid (ms) | Heap at 60 / 1,200 cards (MiB) | Median frame (ms) | 95th percentile (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Desktop 1280 × 800, baseline | 528 | 4.9 / 27.8 | 16.7 | 19.9 |
+| Desktop 1280 × 800, final | 488 | 4.9 / 27.8 | 16.7 | 18.7 |
+| Mobile 390 × 844, baseline | 858 | 4.7 / 24.8 | 104.8 | 118.2 |
+| Mobile 390 × 844, final | 870 | 4.7 / 23.6 | 56.2 | 105.9 |
+
+These single-run results measure the frontend. Native startup, real network
+latency, device GPU memory and WebKit behavior require separate checks.
+Using CSS content visibility for all large grids slowed the desktop median
+to 110.2 ms during the experiment. The final version applies it on mobile
+only after 120 items. Both sizes retained 1,200 card elements. Scrolling on
+long mobile lists remains an area for improvement.
 
 ## How to measure
 

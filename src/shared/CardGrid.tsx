@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { isMobile } from "./lib/platform";
 import { cn } from "./lib/format";
 import { useAppStore } from "../app/store";
 
@@ -62,7 +63,10 @@ export function CardGrid<T>({
           className="card-grid-item min-w-0"
           style={
             itemHeight
-              ? { containIntrinsicSize: `auto ${itemHeight}px` }
+              ? {
+                  containIntrinsicBlockSize: `auto ${itemHeight}px`,
+                  contentVisibility: isMobile && items.length > 120 ? "auto" : undefined,
+                }
               : undefined
           }
         >
