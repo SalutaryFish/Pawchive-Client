@@ -59,6 +59,9 @@ describe("search page", () => {
     });
     wrapper(<SearchPage query="found" />);
     expect(await screen.findByText("Found post")).toBeInTheDocument();
+    for (const name of ["Oldest", "Newest", "Relevance", "Creator A–Z"]) {
+      expect(screen.getByRole("option", { name: name + " (per page)" })).toBeInTheDocument();
+    }
     expect(api.searchAll).toHaveBeenCalledWith(
       expect.objectContaining({ query: "found", offset: 0 }),
     );
