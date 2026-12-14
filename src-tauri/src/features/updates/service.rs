@@ -42,6 +42,13 @@ pub(crate) fn is_newer_version(current: &str, latest: &str) -> AppResult<bool> {
     Ok(parse_version(latest)? > parse_version(current)?)
 }
 
+fn release_request(client: &reqwest::Client) -> reqwest::RequestBuilder {
+    client
+        .get(UPDATES_API)
+        .timeout(std::time::Duration::from_secs(30))
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+}
+
 /// GitHub release check behind the update command.
 pub(crate) struct UpdateService {
     state: AppState,
@@ -53,11 +60,7 @@ impl UpdateService {
     }
 
     pub(crate) async fn check(&self) -> AppResult<UpdateInfo> {
-        let response = self
-            .state
-            .http
-            .get(UPDATES_API)
-            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        let response = release_request(&self.state.http)
             .send()
             .await
             .map_err(|e| AppError::Network(format!("could not check for updates: {e}")))?;
@@ -109,6 +112,12 @@ impl UpdateService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_request_bounds_the_response_body_read() {
+        let request = release_request(&reqwest::Client::new()).build().unwrap();
+        assert_eq!(request.timeout(), Some(&std::time::Duration::from_secs(30)));
+    }
 
     #[test]
     fn compares_release_versions() {
