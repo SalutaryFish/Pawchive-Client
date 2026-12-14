@@ -28,6 +28,9 @@ project follows [Semantic Versioning](https://semver.org/).
 - Reject settings exports over 5 MiB before replacing a usable backup.
 - Report failed password saves and removals so they can be retried.
 - Keep the previous backup, account or password file if replacing it fails.
+- Downloads no longer emit completion events or count as completed when the
+  final database update fails or the record is no longer active.
+
 - Account login and logout now keep the in-memory session consistent when the
   saved session cannot be written or removed, preventing an old account from
   returning after a failed logout.

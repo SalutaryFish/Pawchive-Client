@@ -64,7 +64,7 @@ pub(super) async fn run(
         _ = tokio::time::sleep(Duration::from_millis(350)) => {}
     }
     let result = download_file(&state, &app, &mut record, &token, resolved).await;
-    let succeeded = result.is_ok();
+    let mut succeeded = result.is_ok();
     let cancelled = matches!(result, Err(AppError::Cancelled));
     let record_id = record.id.clone();
     match result {
@@ -77,33 +77,59 @@ pub(super) async fn run(
             let current = {
                 let db = Arc::clone(&state.db);
                 let id = record.id.clone();
-                blocking(move || db.get_download(&id)).await.ok().flatten()
+                blocking(move || db.get_download(&id)).await
             };
-            match current.as_ref().map(|record| record.status.as_str()) {
-                Some("queued" | "downloading") => {
+            match current {
+                Ok(Some(current))
+                    if matches!(current.status.as_str(), "queued" | "downloading") =>
+                {
                     let db = Arc::clone(&state.db);
                     let id = record.id.clone();
                     let downloaded = record.downloaded_bytes;
                     let total = record.total_bytes;
-                    let _ = blocking(move || {
+                    let persisted = blocking(move || {
                         db.update_download(&id, downloaded, total, "completed", None)
                     })
                     .await;
-                    let db = Arc::clone(&state.db);
-                    let id = record.id.clone();
-                    if let Ok(Some(updated)) = blocking(move || db.get_download(&id)).await {
-                        record = updated;
+                    if let Err(error) = persisted {
+                        succeeded = false;
+                        remove_active_file(&state, &record).await;
+                        finish_error(
+                            &state,
+                            &app,
+                            &record,
+                            &format!("could not save the completed download: {error}"),
+                        )
+                        .await;
+                    } else {
+                        let db = Arc::clone(&state.db);
+                        let id = record.id.clone();
+                        if let Ok(Some(updated)) = blocking(move || db.get_download(&id)).await {
+                            record = updated;
+                        }
+                        let _ = app.emit("download://complete", record);
                     }
-                    let _ = app.emit("download://complete", record);
                 }
-                Some(_) => {
+                Ok(Some(_)) => {
+                    succeeded = false;
                     // Cancelled while this worker ran. Discard the finished
                     // file so it cannot override the cancelled record.
                     remove_active_file(&state, &record).await;
                 }
-                None => {
+                Ok(None) => {
+                    succeeded = false;
                     // Deleted while this worker ran. Do not leave an orphan.
                     remove_if_inside(&state.download_dir(), Path::new(&record.file_path)).await;
+                }
+                Err(error) => {
+                    succeeded = false;
+                    finish_error(
+                        &state,
+                        &app,
+                        &record,
+                        &format!("could not confirm the completed download: {error}"),
+                    )
+                    .await;
                 }
             }
         }
