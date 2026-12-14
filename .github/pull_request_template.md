@@ -8,9 +8,11 @@ Closes #
 
 ## What changed
 
-- 
+- Describe the user-visible changes.
 
 ## Testing
+
+Run npm commands from the repository root and Cargo commands from `src-tauri/`.
 
 - [ ] `npm run typecheck`
 - [ ] `npm run lint`

@@ -4,7 +4,7 @@ Pawchive Client builds for Android through Tauri 2 and the shared React
 interface. The generated Gradle project is tracked at
 `src-tauri/gen/android`; build output and signing material are ignored.
 
-- Application ID: `pw.pawchive.client` (changed from `pw.pawchive.desktop` in 1.0.3; installs as a new app)
+- Application ID: `pw.pawchive.client` (changed from `pw.pawchive.desktop` in 1.0.2; installs as a new app)
 - Minimum SDK: 24 (Android 7.0)
 - Compile/target SDK: 36 (Android 16)
 - Architectures: `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`
@@ -12,8 +12,8 @@ interface. The generated Gradle project is tracked at
 
 ## Requirements
 
-- Node.js 20.19+ and npm.
-- Rust stable with the Android targets.
+- Node.js 20.19+ on the 20.x line or 22.12+ and npm. CI uses Node 22.
+- Rust 1.96 or newer with the Android targets.
 - JDK 17.
 - Android SDK command-line tools, platform-tools, Platform 36,
   Build-Tools 36.0.0 and NDK `27.0.12077973`.
@@ -152,11 +152,11 @@ npm run android:bundle
 
 ## Signing
 
-Local release APKs are unsigned. Before tagging, configure the following
-GitHub Actions secrets in the `android-signing` environment from the same
-backed-up release key on every run. The environment permits `v*` tags and
-manual runs from `main`. Only run the workflow from a reviewed ref that
-includes the persistent signing step. Old tags can contain obsolete signing
+Local release APKs are unsigned. Before tagging, verify the secrets and
+certificate fingerprint in the `android-signing` GitHub Actions environment.
+Reuse the same backed-up release key for each run. The environment permits
+`v*` tags and manual runs from `main`. Only run the workflow from a reviewed
+ref that includes the persistent signing step. Old tags can contain obsolete signing
 logic. Never rerun those workflows to release an update.
 
 - `ANDROID_KEYSTORE_BASE64` contains the base64-encoded keystore.
@@ -171,45 +171,20 @@ the secrets. After building, the signing step verifies the certificate of
 each APK and stops on a mismatch. Keep the private key outside the repository.
 Do not generate a replacement for each release.
 
-For local testing, sign with the Android debug keystore (created automatically
-by the Android tools):
-
-```bash
-export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
-export PATH="$ANDROID_HOME/build-tools/36.0.0:$JAVA_HOME/bin:$PATH"
-
-apksigner sign \
-  --ks "$HOME/.android/debug.keystore" \
-  --ks-pass pass:android \
-  --key-pass pass:android \
-  --ks-key-alias androiddebugkey \
-  --out "Pawchive_1.0.3_android-arm64.apk" \
-  "src-tauri/gen/android/app/build/outputs/apk/arm64/release/app-arm64-release-unsigned.apk"
-```
-
-Debug-signed APKs are fine for sideloading and testing but are **not**
-suitable for distribution. Create a production keystore and keep it outside the
-repository:
-
-```bash
-keytool -genkeypair -v \
-  -keystore "$HOME/keys/pawchive-release.jks" \
-  -alias pawchive \
-  -keyalg RSA -keysize 4096 -validity 10000
-
-apksigner sign \
-  --ks "$HOME/keys/pawchive-release.jks" \
-  --out "Pawchive_1.0.3_android-arm64.apk" \
-  "src-tauri/gen/android/app/build/outputs/apk/arm64/release/app-arm64-release-unsigned.apk"
-```
-
-Never commit a `.jks`/`.keystore` file or its passwords. For CI, pass the
-keystore and passwords through environment secrets and sign after the build.
+For local testing, build the [debug APK](#build). The Android tools sign it
+with the developer's debug key. Keep it on a separate device or emulator if
+the device already has a release build. Never distribute a debug-signed APK
+as a release. Keep the original release keystore and its recovery credentials
+outside Git. Generating a fresh key for an existing release line can break
+upgrades.
 
 ## Install on a device
 
+On a test device with a compatible debug installation or no Pawchive install,
+run this from the project root after building the ARM64 debug APK.
+
 ```bash
-adb install -r "Pawchive_1.0.3_android-arm64.apk"
+adb install -r src-tauri/gen/android/app/build/outputs/apk/arm64/debug/app-arm64-debug.apk
 ```
 
 Android requires a compatible signing identity for in-place updates.
@@ -261,11 +236,12 @@ keystore copies and the recovery password in separate, backed-up locations.
   progress is saved when the app is backgrounded.
 - Active downloads run in a foreground service with a quiet notification, so
   they continue while the app is backgrounded. The background option can be
-  disabled in Settings.
+  disabled in Settings. Due schedules are checked on resume. The foreground
+  service handles queued transfers and cannot start a closed app on schedule.
 - Completion notifications request the Android 13+ notification permission
   when enabled in Settings.
-- The R8/minification issue above must be resolved before publishing a
-  production release.
+- Keep minification disabled for releases until a device test confirms
+  the WebView renders with R8 enabled.
 
 ## Troubleshooting
 
@@ -280,5 +256,6 @@ keystore copies and the recovery password in separate, backed-up locations.
   `src-tauri/target/android-emulator.log`, or start the AVD from Android Studio.
 - **Device not listed** — enable USB debugging, accept the RSA prompt and run
   `adb devices -l`.
-- **Install fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`** — uninstall the
-  existing app, then install again.
+- **Install fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`** — preserve the
+  installation. Check the signer and follow the [backup and migration
+  guidance](#install-on-a-device) before considering removal.

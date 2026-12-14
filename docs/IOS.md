@@ -10,25 +10,31 @@ CocoaPods workspace are already configured for:
 
 ## Requirements
 
-- macOS with **Xcode 15 or newer** installed and selected:
-  `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`
-- Xcode command-line tools.
-- CocoaPods (`brew install cocoapods`). `scripts/ios.sh` runs `pod install`
-  automatically when the Pods directory is missing.
-- Rust iOS targets (already installed by `tauri ios init`):
-  `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-ios`.
-- An Apple ID and a development team for signing a physical device. Simulator
-  builds do not need a paid developer account.
+- macOS with Xcode 15 or newer, its command-line tools and an iOS Simulator runtime.
+- Node.js 20.19+ on the 20.x line or 22.12+, npm and Rust 1.96 or newer.
+- CocoaPods (`brew install cocoapods`). The npm scripts run `pod install`
+  when the Pods directory is missing.
+- For a physical device, an Apple ID and a development team. Simulator
+  builds do not require a paid developer account.
 
-The generated project, CocoaPods and Rust targets are prepared. Builds use the
-provided npm scripts so they work even when `xcode-select` still points at
-CommandLineTools.
+Use the npm scripts with Xcode in `/Applications/Xcode.app`, or set
+`DEVELOPER_DIR` to its developer directory. The scripts do not require a
+system-wide change to `xcode-select`.
 
 ## Run on the simulator
 
+On Apple Silicon, prepare a fresh checkout and build a standalone debug app.
+
 ```bash
-npm run ios
+npm ci
+rustup target add aarch64-apple-ios-sim
+npm run ios:build -- --target aarch64-sim --debug
 ```
+
+The simulator bundle is at `src-tauri/gen/apple/build/arm64-sim/Pawchive.app`.
+For an Intel simulator, install the `x86_64-apple-ios` Rust target instead.
+
+For interactive development, run `npm run ios`.
 
 This starts the Vite dev server, builds the Rust library for the selected
 simulator, installs the app and launches it. Tauri will use the first available
@@ -38,19 +44,9 @@ simulator unless a device name is passed:
 npm run ios -- "iPhone 17 Pro"
 ```
 
-The npm scripts use `scripts/ios.sh`, which detects Xcode and supplies the
-correct `DEVELOPER_DIR`/tool shims. This means you do **not** need to run
-`sudo xcode-select` if your Mac still points at CommandLineTools. If you run
-`npx tauri ios ...` directly instead, select Xcode first:
-
-```bash
-sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-```
-
-Tested on the **iPhone 17 Pro simulator with iOS 26.3**: the app builds,
-installs, launches, displays Home, and loads Discover/Recent/Popular from the
-live archive. Settings apply immediately, the software keyboard appears, and
-multi-file post downloads complete in the app sandbox.
+For a smoke test, check Home, Discover, Search and Settings, focus a text
+field to verify the keyboard, then download a multi-file post. Check the
+result in Files before testing background and resume behavior.
 
 If you only want to open the project in Xcode:
 
@@ -62,7 +58,7 @@ Then select a simulator/device in Xcode and press **Run**.
 
 ## Run on a physical iPhone/iPad
 
-1. Connect the device and trust it.
+1. Run `rustup target add aarch64-apple-ios`, then connect and trust the device.
 2. In Xcode open `src-tauri/gen/apple/pawchive-client.xcworkspace`.
 3. Select the `pawchive-client_iOS` target → **Signing & Capabilities**.
 4. Choose your Apple development team. Alternatively set the team through
@@ -140,8 +136,8 @@ Platform-specific behavior:
   search/back-forward controls are removed.
 - Small post and playlist cards are square 1:1 tiles. Desktop defaults to
   Medium; iOS and Android default to Small.
-- Inputs use a 16 px font size and the viewport disables pinch/auto-zoom, so
-  focusing Search no longer zooms the app.
+- Inputs use a 16 px font size to reduce automatic zoom on focus. The
+  viewport permits pinch zoom on webviews that support it.
 - Tap highlighting and double-tap zoom are disabled for a native feel.
 - Swipe from the left edge to go back, matching the standard iOS navigation
   gesture.
@@ -164,7 +160,8 @@ Platform-specific behavior:
 - Links open directly in the system browser.
 - API and media cache limits can be changed in Settings → Storage. Enable
   “Cache viewed media” to keep remote images/audio/video for faster repeat
-  viewing; the oldest cached files are removed when the media limit is reached.
+  viewing. Pruning skips active files and can temporarily exceed the limit.
+  Closing a protected view triggers another check after an overrun.
 - Transcoding is desktop-only and requires ffmpeg. When enabled, unsupported
   media is converted to a compatible MP4 with live download/transcode progress.
   Local media URLs are cached and the loopback server supports HTTP cache
@@ -207,10 +204,11 @@ Platform-specific behavior:
 - Downloads keep running while iOS grants background execution time. iOS may
   suspend long transfers after that window; interrupted downloads are marked
   failed on the next launch. The background option can be disabled in Settings.
+  Overdue schedules are checked on resume. A schedule cannot start a closed app.
 - Completion notifications ask for system notification permission when enabled
   in Settings.
-- “Open downloads folder” is hidden because iOS has no user-visible filesystem
-  location for the app sandbox.
+- The desktop “Open downloads folder” button is hidden. Use Files to
+  access Downloads and exported backups.
 - Window dragging/fullscreen is a desktop concern; mobile uses the system
   full-screen window.
 - Codec support is the same WKWebView limitation as macOS (MKV/AVI are not

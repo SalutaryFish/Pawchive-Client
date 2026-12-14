@@ -6,18 +6,25 @@ Pawchive Client uses Tauri 2's bundler. The configuration lives in
 ## Build locally
 
 ```bash
-npm install
+npm ci
 npm run tauri build
 ```
 
-Artifacts are written to `src-tauri/target/release/bundle/`:
+Desktop bundles for the host platform go to `src-tauri/target/release/bundle/`
+by default. With `--target`, look under
+`src-tauri/target/<target>/release/bundle/`.
+If you set `CARGO_TARGET_DIR`, that directory replaces `src-tauri/target`.
 
 | Platform | Bundles |
 | -------- | ------- |
 | macOS | `.app`, `.dmg` |
-| Windows | NSIS `.exe` installer |
+| Windows | NSIS `.exe` and `.msi` installers |
 | Linux | `.deb`, `.rpm`, `.AppImage` |
-| Android | `.apk` (per ABI or universal), `.aab` |
+
+Mobile builds use separate commands. See [Android](ANDROID.md#build) for
+APKs and app bundles under `src-tauri/gen/android/app/build/outputs/` and
+[iOS](IOS.md#production-build) for device and simulator builds under
+`src-tauri/gen/apple/build/`.
 
 The app identifier is `pw.pawchive.client`; the installed product name is
 `Pawchive`. The project and repository are called Pawchive Client. The
@@ -50,9 +57,9 @@ treated as a separate app and do not share local data.
 - NSIS is downloaded by the Tauri bundler. The configured install mode is
   `both` (the user can choose per-user or per-machine); change it in
   `tauri.conf.json` if a single mode is preferred.
-- Optional code signing: set `TAURI_SIGNING_PRIVATE_KEY` and
-  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for updater signatures (the app does not
-  ship an updater, so this is only needed if you add one).
+- The current workflow does not configure Windows installer signing.
+  Updater signatures are separate from Windows code signing. Pawchive
+  checks for release metadata and leaves installation to the user.
 
 ### Linux
 
@@ -89,8 +96,8 @@ npm run android:bundle
 
 The generated Gradle project is tracked at `src-tauri/gen/android`. Its build
 output, `local.properties`, keystores and signing properties are ignored.
-Release APKs are unsigned; sign them with `apksigner` as described in
-[docs/ANDROID.md](ANDROID.md). Never commit a production keystore.
+Local release APKs are unsigned. Use a [debug APK](ANDROID.md#build) for
+local tests and the [signing workflow](ANDROID.md#signing) for releases.
 
 Android release builds currently set `isMinifyEnabled = false`. The minified
 build rendered a blank WebView; re-enable R8 only after verifying a release
@@ -107,10 +114,14 @@ frontend and invokes `tauri-apps/tauri-action`.
 
 Android builds are checked by
 [`.github/workflows/android.yml`](../.github/workflows/android.yml), which
-builds debug and release ARM64 APKs on every relevant push and pull request.
-The tag workflow requires a persistent Android release keystore and checks
-the signing certificate of both APKs before upload. Configure the secrets and
-fingerprint in [Android signing](ANDROID.md#signing) before the next tag.
+builds unsigned ARM64 and ARMv7 release APKs for relevant pushes to `dev`
+and `main`, pull requests and manual runs. It keeps them as CI artifacts.
+
+[Mobile Release](../.github/workflows/mobile-release.yml) resolves the tag
+to a single commit. Its Android job signs both APKs with the persistent key
+from the `android-signing` environment and verifies their fingerprints.
+Its iOS job builds an unsigned IPA. Both jobs upload to the draft release.
+Check [Android signing](ANDROID.md#signing) before tagging.
 
 Required repository permissions: `contents: write`.
 
@@ -138,8 +149,8 @@ and copied to the tap's `Casks/pawchive.rb`.
 After each macOS release, update both files:
 
 ```ruby
-version "1.0.5"
-sha256 "SHA256_OF_Pawchive_1.0.5_universal.dmg"
+version "X.Y.Z"
+sha256 "SHA256_OF_THE_UNIVERSAL_DMG"
 ```
 
 The download URL uses the version automatically. Validate with:
@@ -171,14 +182,17 @@ latest build first.
 
 ## Versioning
 
-The version is declared in three places and must stay in sync:
+Tags use `vX.Y.Z` or `vX.Y.Z.W` and must match `package.json`. Check the
+[release checklist](../AGENTS.md#release-checklist) before tagging.
 
-- `package.json`
-- `src-tauri/Cargo.toml`
-- `src-tauri/tauri.conf.json`
-
-Tag releases as `v1.0.0` (matching the version) so the release workflow and
-installer metadata agree.
+- Keep the full version in `package.json`, both root entries in
+  `package-lock.json`, Rust's `APP_VERSION`, Tauri's `bundle.iOS.bundleVersion`,
+  both iOS plists and the generated iOS `project.yml`.
+- Use a three-part version in `Cargo.toml`, the app entry in `Cargo.lock`
+  and Tauri's top-level `version`. For a fourth segment, the release helper
+  adds it to the patch number. For example, `1.0.6.1` maps to `1.0.7`.
+- Verify generated iOS metadata separately. Check that desktop asset names
+  use the public version before publishing a four-part release.
 
 ## Smoke test before publishing
 

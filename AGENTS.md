@@ -14,9 +14,7 @@ breaks local data continuity, so treat it as fixed.
 This file is for coding agents. Read it before changing code, then read
 `docs/architecture/CONTRACTS.md` and the files for the feature you are editing.
 
-The project tree in `README.md` is out of date. It still mentions
-`src/services`, `src/components` and `src/player`, which no longer exist. Use
-the map below and the actual files.
+Use the repository map below and the current source files for module paths.
 
 ## Quick start
 
@@ -26,8 +24,8 @@ npm run tauri dev
 ```
 
 The first launch downloads the creator index in the background. Later launches
-reuse the local SQLite copy and refresh it automatically when it is more than a
-day old.
+reuse the local SQLite copy and refresh it automatically when it is at least
+24 hours old.
 
 ## Repository map
 
@@ -55,7 +53,7 @@ day old.
 | `src-tauri/gen/apple/` | Tracked Xcode project. Build output and Pods are ignored |
 | `scripts/` | Android, iOS, clean and release helpers |
 | `docs/` | Platform, packaging, player, performance and architecture notes |
-| `.github/workflows/` | CI, Android, Release and Mobile Release workflows |
+| `.github/workflows/` | CI, Android, Dependency audit, Release and Mobile Release workflows |
 
 ## Branches and releases
 
@@ -65,7 +63,8 @@ day old.
 - Tags use `vX.Y.Z` or `vX.Y.Z.W`. Do not move or reuse a published tag.
 - Do not run `scripts/push.py` or `scripts/push.sh` unless the user explicitly
   asks for a release. The script runs `git add -A`, commits everything, and
-  pushes the current HEAD to `main`. It does not protect uncommitted work.
+  pushes the local `main` ref to `origin/main`, even when another branch is
+  checked out. It does not protect uncommitted work.
 - Keep unrelated changes out of feature commits. Stage explicit paths, not
   `git add -A`.
 - If the checkout is dirty and a task needs a clean branch, use a separate
@@ -377,7 +376,7 @@ needed, tests and docs. Do not reorder existing providers.
 - Release builds set `isMinifyEnabled = false`. A minified build previously
   produced a blank WebView. Re-enable R8 only after testing on a device.
 - Local release APKs are unsigned. The tag workflow requires the persistent
-  release signing secrets and certificate fingerprint in docs/ANDROID.md.
+  release signing secrets and certificate fingerprint described in docs/ANDROID.md.
   Verify both APK signatures before upload.
 - Android TLS uses `rustls-platform-verifier` plus its Kotlin AAR wired through
   Gradle. Do not remove that setup.
@@ -454,8 +453,8 @@ Version locations that must agree:
 | `src-tauri/gen/apple/project.yml` | same two keys |
 
 Cargo and Tauri accept three-part versions. A four-part release such as
-`1.0.6.1` uses the next three-part bundle version internally and the release
-script renames the assets. `scripts/push.py` updates most version files, but
+`1.0.6.1` uses `1.0.7` internally. The release helper adds the fourth
+segment to the patch number and renames the assets. `scripts/push.py` updates most version files, but
 verify the generated iOS files by hand.
 
 Release steps:
@@ -494,15 +493,17 @@ move a tag after publishing. Publish a patch release instead.
   progress or buffering updates. Pause the element before resolving a new
   item; a failed source must not leave the previous audio playing.
 - The iOS app container can move. Do not trust saved absolute paths.
-- `src-tauri/tauri.conf.json` must keep a three-part `version`. Only
-  `APP_VERSION` and the iOS plists carry a four-part release version.
+- `src-tauri/tauri.conf.json` must keep a three-part `version`. For
+  four-part tags, use the full release version in both npm manifests,
+  `APP_VERSION`, `bundle.iOS.bundleVersion`, both iOS plists and the generated
+  iOS project version fields. See the release checklist above.
 - Generated iOS version files are easy to miss. Check all three. Regenerating
   the Xcode project can rewrite `Info.plist`, so re-apply the version and
   compare `project.yml` before release.
 - Android release APKs built locally are unsigned. The tag workflow signs them;
   a local `npm run android:build` does not.
-- The v1.0.6 APKs were published before the signing fix and are unsigned. A
-  patch release is required if a user reports an Android install failure.
+- The published 1.0.8 and 1.0.9 arm64 APKs have different signers. For
+  installation conflicts, follow the data-preservation steps in docs/ANDROID.md.
 - Creator feeds skip the global media, unavailable and keyword filters in the
   backend and apply the effective main/override values client-side. Global AI
   and blocked-creator filters still run in Rust. Do not move media or
@@ -511,8 +512,8 @@ move a tag after publishing. Publish a patch release instead.
 - Provider metadata body reads do not all have timeouts. Do not hold a shared
   provider mutex across a body read.
 
-The audit findings above were open on 2026-11-14. Remove a trap when it is
-fixed.
+These are implementation constraints and regression checks. Remove a trap
+when it no longer applies.
 
 ## Read more
 

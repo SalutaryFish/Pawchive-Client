@@ -1,7 +1,7 @@
-# Rebuild Contract Inventory
+# Pawchive client contracts
 
-Phase 0 of the rebuild freezes these contracts. They must not change while code
-moves between modules.
+Preserve these interfaces during refactors. Coordinate changes across Rust,
+TypeScript, persisted data and tests.
 
 ## Tauri commands (74)
 
@@ -64,9 +64,10 @@ codes/messages/retryability stay unchanged.
 ### Settings backup
 
 `export_settings_bundle` accepts `settings`, `creatorFilters`,
-`includeFavorites`, optional `includeCreatorFilters` and optional `path`, and returns the written path.
+and `includeFavorites`. Optional arguments are `includeCreatorFilters`,
+`librarySchedules` and `path`. The command returns the written path.
 Without a `path` it writes to the current downloads folder, which is how mobile
-exports work. Desktop paths must be absolute and cannot contain `..`; mobile
+exports work. Desktop paths must be absolute and cannot contain `..`. Mobile
 ignores a supplied path and always uses the app folder. `parse_settings_bundle`
 accepts the raw file `contents`, validates them and returns the bundle with the
 current device's `downloadDir`. `restore_favorite_creators` replaces the local
@@ -86,7 +87,6 @@ object must contain every `AppSettings` field; incomplete files are rejected
 instead of resetting the missing settings to defaults. Adding a field to
 `AppSettings` requires a bundle version bump and a migration. The optional
 `favorites` list keeps older v1 backups compatible.
-
 
 Version 1 exports may include Boolean flags `creatorFiltersIncluded` and
 `favoritesIncluded`. An included collection must be present. A false flag
@@ -218,9 +218,10 @@ Changing any shape requires an explicit migration.
 - Creator batch downloads scan the unfiltered creator feed so global feed
   filters cannot hide posts, then apply the dialog's own filters and
   media-kind selection.
-- Creator batch downloads apply media-kind filters and skip existing, locked and
-  preview-only files. Existing means a download record or a file with the same
-  sanitized name in the creator folder.
+- Creator batches skip locked, unavailable and preview-only files and
+  deduplicate URLs within the batch. When `skipExisting` is enabled, they
+  also skip URLs in the downloads table and matching sanitized filenames in
+  the creator folder. Blocked creators cannot be queued.
 - `get_creator_posts` accepts `sort: "newest" | "oldest"`. Oldest uses offset
   `-1` for the first request, probes the newest-first feed for its last page,
   and returns 50-post pages backwards. The frontend keeps the order and stops at

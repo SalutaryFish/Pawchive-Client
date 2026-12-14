@@ -51,30 +51,29 @@ Out of scope:
 
 ### Network access
 
-- All remote requests are made by the Rust backend over HTTPS. Plain HTTP and
-  URLs containing credentials are rejected. The only HTTP listener is the
-  loopback media server used for downloaded files. On Android, a release
-  network security config permits cleartext only for `127.0.0.1`, `localhost`,
-  `tauri.localhost` and `ipc.localhost`; all remote requests remain HTTPS.
-- Archive requests are restricted to the configured Pawchive hosts
-  (`pawchive.pw`, `img.pawchive.pw`, `file.pawchive.pw`). A URL is parsed and
-  its host compared with the allowlist before a request or media handoff.
+- The Rust archive API client uses the configured Pawchive endpoints and
+  disables automatic redirects. The separate login client checks redirects
+  against the archive allowlist (`pawchive.pw`, `img.pawchive.pw` and
+  `file.pawchive.pw`).
+- The player can use a validated HTTPS media URL directly. Rust also
+  resolves provider links and serves local files, cached media and remote
+  streams over loopback. The Rust media client accepts public HTTPS
+  destinations on port 443, rejects embedded URL credentials, filters DNS
+  results and checks redirects. Direct webview loads use the webview's
+  network stack.
+- The Android release network configuration permits cleartext only for
+  `127.0.0.1`, `localhost`, `tauri.localhost` and `ipc.localhost`. Debug
+  builds allow LAN access to the development server.
 - When **Automatically check for updates** is enabled in Settings, the app
   makes one request to `api.github.com` at startup for the latest Pawchive
   Client release metadata. It does not send account details or automatically
   download anything.
-- Redirects are followed only when every hop is HTTPS and stays inside the
-  allowlist. Redirects to other hosts are rejected.
-- TLS certificate verification is never disabled.
-- No credentials are sent unless the user explicitly signs in. The optional
-  Pawchive session cookie is kept in the Rust backend and attached only to
-  account/favorite API requests; public browsing requests do not need it.
-- Login passwords are sent only to Pawchive's HTTPS login form, are never
-  written to disk, and are never exposed to the frontend after submission.
-  A remembered session is stored in `account.json` with owner-only permissions
-  on Unix.
-- The webview allows remote media and the local media server. Public archive
-  API calls go through Tauri IPC.
+- The backend submits account credentials to Pawchive's HTTPS login
+  endpoint. It keeps the session cookie in Rust for account and favorites
+  requests. Public browsing does not require a login.
+- Password-protected MEGA, Proton Drive and Nextcloud links can require a
+  separate password. Remembering a provider password and remembering an
+  archive session are independent choices.
 
 ### Remote content
 
@@ -88,31 +87,27 @@ Out of scope:
   Other API text is rendered as ordinary React text.
 - External links are opened through a validated backend command, never by
   navigating the application webview.
-- Media URLs are validated against the Pawchive file host immediately before
-  the player receives them. The player streams through the system webview; the
-  Rust backend never buffers whole media files.
 
 ### Files and downloads
 
-- Downloads are opt-in. The backend derives a safe filename, removes path
-  separators/control characters and writes inside the configured download
-  folder. Every file operation is contained to that folder.
-- Download streams are written incrementally; files are never loaded whole into
-  memory. Cancel removes the partial file. Delete/clear only removes files
-  inside the download folder.
-- The only user-selected file read is a subtitle chosen explicitly through the
-  system file picker. The backend accepts only `.srt` and `.vtt`, enforces a 5 MB
-  limit, converts SRT to WebVTT and never executes subtitle content.
-- There is no shell, process or arbitrary filesystem permission exposed to the
-  frontend. The opener can open validated links and the downloads folder.
+- Downloads use sanitized names under the configured download folder.
+  Transfers write incrementally. Cancellation cleans up partial files.
+  Clearing the download list keeps completed media on disk.
+- The subtitle picker accepts `.srt` and `.vtt`. Rust checks the extension
+  and limits files to 5 MiB. It converts SRT to WebVTT.
+- The Settings screen can import and export JSON backups up to 5 MiB.
+  Desktop users can select an export path. Mobile exports go to the app's
+  Downloads folder. See the [backup contract](docs/architecture/CONTRACTS.md#settings-backup)
+  for validation and restore behavior.
 
 ### App permissions
 
-The Tauri capability set is limited to the main window, the fullscreen state
-used by the media player and image viewer, the system opener for validated
-links and the downloads folder, and the file picker used for subtitles and the
-download directory. Android also grants the app-exit command used by the
-hardware back handler. There is no updater, telemetry or analytics.
+The [main window capability](src-tauri/capabilities/default.json) grants
+Tauri core defaults, fullscreen controls, window dragging, app exit,
+opening URLs and paths, and open and save dialogs. It grants no general
+shell or filesystem plugin access. The desktop backend can invoke installed
+FFmpeg tools for optional media conversion. Update checks display release
+information and leave installation to the user.
 
 ## Data stored on disk
 
@@ -133,15 +128,23 @@ The database contains:
 - download records and progress (`downloads`);
 - last playback position and duration per media file (`playback_progress`).
 
-Optional account sessions are stored in `account.json` only when “Remember me”
-is enabled. Downloaded media is stored in the folder chosen in Settings on
-desktop and in app-specific storage on mobile. On Android the default path is
-`/storage/emulated/0/Android/data/pw.pawchive.client/files/Documents/Downloads`.
-The database and session file are not encrypted; rely on full-disk encryption
-and operating-system account security for at-rest protection.
+The webview also stores queue state, per-creator filters and recurring
+download schedules locally. The disk media cache is separate from completed
+downloads. Desktop downloads use the configured folder. Mobile downloads
+use the app's Documents/Downloads folder. See [Android](docs/ANDROID.md#android-behavior)
+and [iOS](docs/IOS.md#what-works-on-ios) for access and removal behavior.
 
-No data is uploaded anywhere except the documented Pawchive API requests
-needed to browse the archive and, when signed in, account/favorite requests.
+Remembered sessions use `account.json`. Remembered provider passwords use
+`provider-passwords.json`. Both files are created with owner-only permissions
+on Unix. Pawchive does not encrypt these files, its SQLite database or
+exported JSON. Use OS account protection and disk encryption. Keep backups
+private. They can contain viewing history, creator preferences and media
+references. They exclude remembered passwords, account sessions and media
+files.
+
+In addition to archive traffic, media requests can contact external providers
+and their content servers. Update checks contact GitHub. Exporting a backup
+writes a local file.
 
 ## Known limitations
 
@@ -156,23 +159,25 @@ needed to browse the archive and, when signed in, account/favorite requests.
   app does not preserve remote permissions or metadata.
 - Android release builds currently disable R8/minification because the minified
   build rendered a blank WebView. Re-enable it only after device testing.
-- A locally built Android release APK is signed with the local debug keystore
-  and is not a production-signed build.
+- Local Android debug APKs use a debug key. Local release APKs are unsigned.
+  See [Android signing](docs/ANDROID.md#signing) before distribution.
 
 ## Dependency and release hygiene
 
-- Dependencies are pinned in `package-lock.json` and `Cargo.lock`.
+- Dependencies are pinned in `package-lock.json` and `src-tauri/Cargo.lock`.
 - CI runs formatting, Clippy with warnings denied, Rust tests, TypeScript
-  type-checking, ESLint, frontend tests, a production frontend build and an
-  Android debug/release build.
+  type-checking, ESLint, frontend tests, and a production frontend build. The
+  separate Android workflow checks ARM64 and ARMv7 release builds on
+  relevant changes.
 - Release builds are produced from tagged commits by GitHub Actions. Code
   signing and notarisation credentials, when configured, are supplied through
-  repository secrets and are never committed.
+  GitHub Actions secrets. Android signing uses the `android-signing`
+  environment. Never commit signing material.
 
 ## Recurring dependency review
 
-The read-only **Dependency audit** workflow runs on Mondays at 09:23 UTC
-on the default branch and can be run manually from Actions. It checks the npm
+Once present on the default branch, the read-only **Dependency audit**
+workflow runs on Mondays at 09:23 UTC and supports manual runs. It checks the npm
 and Rust lockfiles independently. Moderate or higher npm advisories and
 known Rust vulnerabilities fail their respective jobs. Review the full log
 for maintenance notices as well. This job is separate from build and release

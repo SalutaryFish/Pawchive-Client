@@ -1,8 +1,6 @@
 # Performance Notes
 
-Performance is a release requirement, not an afterthought. This document keeps
-the measurement method and a checklist so regressions can be compared across
-builds.
+Use the same hardware, network and dataset to compare releases.
 
 ## Built-in instrumentation
 
@@ -10,8 +8,8 @@ In development builds (`npm run tauri dev`) the frontend records lightweight
 timings and prints them to the webview console:
 
 - `[pawchive:perf] navigation <route> <ms>` — time between route changes.
-- `[pawchive:perf] search results <ms>` — time from a debounced query change to
-  the first result page.
+- `[pawchive:perf] search results <ms>` — elapsed time from a debounced query or
+  filter change until the post query is idle. Cached results can be immediate.
 
 Open the webview inspector (right-click → Inspect, or the platform developer
 tools) and filter the console for `pawchive:perf`. The instrumentation is
@@ -28,16 +26,15 @@ and HTTP connection reuse. Do not leave verbose logging enabled in release.
 
 ## Metrics to record
 
-Record the following on each platform before a release. Use the same hardware,
-network and dataset for comparisons.
+Record the following on each platform before a release.
 
 | Metric | Method | Target / notes |
 | ------ | ------ | -------------- |
 | Startup | Time from process launch to the first `frontend requested configuration` debug log | Should remain under ~2 s on an SSD; the creator index sync runs in the background and must not block the UI. |
-| Navigation | `[pawchive:perf] navigation` marks | No visible jank; route changes should be well under 100 ms excluding network. |
+| Navigation | Record input to the next painted frame in the Performance panel. | Aim for under 100 ms excluding network. Navigation logs include time spent on the previous screen. |
 | Search | `[pawchive:perf] search results` marks | Debounce is 350 ms; measure the network + IPC portion after the debounce. |
 | Scrolling | DevTools Performance panel while scrolling Discover/Creators | Virtualized grids should keep DOM node counts roughly constant as the list grows. |
-| Thumbnail rendering | DevTools Network + Performance | Images are lazy (`loading="lazy"`, `decoding="async"`) and served with a long `Cache-Control` by the image host. Repeat visits should hit the webview cache. |
+| Thumbnail rendering | DevTools Network + Performance | Check lazy loading and inspect cache headers on repeat visits. Caching depends on the host and source. |
 | Memory | DevTools Memory → heap snapshot after browsing 20+ posts and playing media | Memory should plateau rather than grow with every page. Media is streamed, not buffered in the backend. |
 | Media playback | Play an MP4 and an MP3, seek repeatedly, toggle fullscreen and expand | No long stalls; Range requests return `206`; unsupported containers show a clear error. |
 
@@ -107,7 +104,11 @@ The player relies on the system webview's media engine for the actual request.
 
 - Virtualized grids use fixed row heights so the scrollbar is stable. Cards use
   line clamps; unusually long titles are truncated rather than expanding a row.
-- The creator index is a one-time 15 MB download. It is intentionally stored in
-  SQLite so every later search is instant and does not hit the network.
-- API responses are cached in memory only. Previously loaded pages remain
-  usable during the session; a restart re-fetches from the archive.
+- The creator directory uses a SQLite index. Startup refreshes an empty or
+  undated index, or one at least 24 hours old. Users can also refresh it
+  manually. Post search still queries the archive.
+- The in-memory API cache can expire or evict entries during a session.
+  A restart clears it. The SQLite index and disk media cache persist.
+- The disk media cache defaults to 512 MB. Active views, live file reads
+  and newly issued links can temporarily keep it over budget. After an
+  overrun, releasing a view triggers a delayed check of the current limit.

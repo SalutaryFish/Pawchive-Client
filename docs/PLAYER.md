@@ -10,10 +10,9 @@ platform webview's media engine instead of bundling a native engine.
 - **How**: a single `<video>` element lives in the app shell and is reused for
   both audio and video. The Rust backend validates the media URL; the webview
   streams it with its native HTTP stack and Range support.
-- **Licensing**: no additional media libraries are shipped; the engine is part
-  of the operating system.
-- **Packaging**: no extra binaries, frameworks or codec packs. App size stays
-  small and updates follow the OS.
+- **Packaging** — The client uses the platform webview. Linux AppImages
+  bundle a GStreamer media framework. The Debian and RPM packages recommend
+  system plugins. No build bundles FFmpeg or libmpv.
 - **Compatibility**: strong for MP4/H.264, WebM, MP3, AAC, FLAC, WAV and, on
   most platforms, OGG/Opus. MKV/AVI support depends on the platform and is not
   advertised as guaranteed.
@@ -42,8 +41,8 @@ platform webview's media engine instead of bundling a native engine.
 ## Desktop conversion fallback
 
 When the user enables **Convert unsupported media**, the backend uses an
-ffmpeg/ffprobe already installed on the system. Nothing is bundled, so the
-application size and codec licensing do not change.
+installed FFmpeg executable. It uses ffprobe for stream and duration
+metadata when available.
 
 - Compatible streams are **remuxed** into MP4 first. H.264 with AAC/MP3 is
   copied without re-encoding; HEVC is copied on Apple platforms and tagged
@@ -65,8 +64,8 @@ intentionally out of scope for this no-bundle path.
 ## Provider links
 
 MEGA, Proton Drive, Google Drive, Dropbox, GoFile and Nextcloud share links
-are resolved in Rust and proxied through the loopback server, so the webview
-always receives a playable URL with the same Range handling as Pawchive media.
+are resolved in Rust. The webview receives a loopback URL for a resolved
+stream. Playback still depends on provider access and codec support.
 Nextcloud supports file and folder shares, `?path=`/`?dir=` subpaths, and
 password-protected shares on both the modern
 `/public.php/dav/files/<token>` and legacy `/public.php/webdav` endpoints.
@@ -94,8 +93,8 @@ the order.
 
 - Playback is streamed; the backend never downloads a whole media file into
   memory.
-- Seeking depends on the file host's HTTP Range support. The host answers
-  ranged requests with `206 Partial Content`.
+- Seeking in remote media depends on HTTP Range support. Check for
+  `206 Partial Content` and the expected `Content-Range` when testing.
 - The player exposes clear buffering and unsupported-codec errors, plus a
   retry action.
 - Subtitles are limited to user-selected `.srt`/`.vtt` files, converted to

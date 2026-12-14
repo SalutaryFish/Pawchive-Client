@@ -3,8 +3,6 @@
 Thanks for taking the time to improve Pawchive Client. This guide covers the
 development workflow, quality checks and pull-request expectations.
 
-By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-
 ## Before you start
 
 - Search the existing issues and pull requests before opening a new one.
@@ -17,8 +15,8 @@ By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Requirements:
 
-- Node.js 20.19+ and npm.
-- Rust stable with `rustfmt` and `clippy`.
+- Node.js 20.19+ on the 20.x line or 22.12+ and npm. CI uses Node 22.
+- Rust 1.96 or newer with `rustfmt` and `clippy`.
 - The platform prerequisites for Tauri 2. See the
   [README requirements](README.md#requirements).
 - For iOS: macOS with Xcode 15+ and CocoaPods. See [docs/IOS.md](docs/IOS.md).
@@ -28,12 +26,13 @@ Requirements:
 Clone your fork, then from the repository directory:
 
 ```bash
-npm install
+npm ci
 npm run tauri dev
 ```
 
 The first launch downloads the creator index in the background. It is stored
-locally and reused on later launches.
+in SQLite. At startup, Pawchive refreshes the index if it is empty, has no
+sync timestamp or is at least 24 hours old.
 
 ## Quality checks
 
@@ -47,10 +46,12 @@ npm run test
 npm run build
 
 # Rust backend
-cd src-tauri
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+(
+  cd src-tauri &&
+  cargo fmt --check &&
+  cargo clippy --workspace --all-targets -- -D warnings &&
+  cargo test --workspace
+)
 ```
 
 For Android changes:
@@ -60,18 +61,18 @@ npm run android:doctor
 npm run android:build -- --debug --target aarch64
 ```
 
-For iOS changes, build and launch the simulator app with `npm run ios`.
+For iOS changes, see the [simulator build and launch steps](docs/IOS.md#run-on-the-simulator).
 
 ## Coding guidelines
 
 - Match the existing TypeScript, React and Rust style. Keep components small
   and reuse the existing UI primitives.
-- Keep the frontend/backend boundary typed through `src/services/api.ts` and
+- Keep the frontend/backend boundary typed through `src/shared/api.ts` and
   the Tauri commands.
 - Validate URLs, paths and remote HTML in the Rust backend, not only in React.
 - Do not add a dependency unless it is clearly necessary and maintained.
-- Preserve the existing security posture: HTTPS-only remote requests, host
-  allowlisting, sanitized HTML, strict CSP and a minimal Tauri capability set.
+- Follow the [network and content rules](SECURITY.md#security-model) for
+  archive requests, public media, HTML, CSP and Tauri capabilities.
 - Do not commit generated build output, APKs, DMGs, IPAs, keystores,
   provisioning profiles or credentials.
 - Update the README and `docs/` when behavior, setup or platform support
@@ -106,7 +107,9 @@ navigation, also verify desktop and at least one mobile target. Useful checks:
 Desktop release bundles are built by
 [`.github/workflows/release.yml`](.github/workflows/release.yml). Android builds
 are checked by [`.github/workflows/android.yml`](.github/workflows/android.yml).
-See [docs/PACKAGING.md](docs/PACKAGING.md) for signing and release details.
+The [mobile release workflow](.github/workflows/mobile-release.yml) signs
+Android APKs and builds an unsigned iOS IPA for the draft release. See
+[docs/PACKAGING.md](docs/PACKAGING.md) for details.
 
 ## License
 
