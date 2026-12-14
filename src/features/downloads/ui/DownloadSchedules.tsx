@@ -194,8 +194,8 @@ function ScheduleRow({
           ) : null}
         </div>
         <p className="mt-0.5 truncate text-[9px] text-muted">
-          {describeSchedule(schedule)} · Next{" "}
-          {formatDate(Math.floor(schedule.nextRunAt / 1000))}
+          {describeSchedule(schedule)} · {schedule.scanRetryAt ? "Retry" : "Next"}{" "}
+          {formatDate(Math.floor((schedule.scanRetryAt ?? schedule.nextRunAt) / 1000))}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-0.5">

@@ -1,3 +1,4 @@
+import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppStore } from "../../../app/store";
 import { api } from "../../../shared/api";
@@ -13,6 +14,7 @@ import {
   runCreatorDownloadSchedule,
   updateSchedule,
   updateScheduleSettings,
+  useDownloadScheduler,
 } from "./downloadSchedules";
 import type { CreatorDownloadFilters } from "./creatorDownload";
 
@@ -294,5 +296,75 @@ describe("creator download schedules", () => {
     expect(queue).not.toHaveBeenCalled();
     expect(useAppStore.getState().toasts[0].message).toContain("Run now");
     expect(loadSchedules()[0].nextRunAt).toBeGreaterThan(Date.now());
+  });
+
+  it("retries a transient scheduled scan once, even after reloading the list", async () => {
+    vi.useFakeTimers();
+    const ready = useAppStore.getState().ready;
+    useAppStore.setState({ ready: true });
+    vi.setSystemTime(new Date(2026, 2, 7, 8, 59));
+    const schedule = createCreatorDownloadSchedule({
+      creator: { service: "patreon", id: "42", name: "Ada" },
+      filters, frequency: "daily", time: "09:00", weekday: 1,
+    });
+    const scan = vi.spyOn(api, "getCreatorDownloadPosts").mockRejectedValue({
+      code: "network", message: "offline", retryable: true,
+    });
+    const queue = vi.spyOn(api, "downloadCreatorPosts");
+    const hook = renderHook(useDownloadScheduler);
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(loadSchedules()[0].scanRetryAt).toBe(schedule.nextRunAt + 15 * 60_000);
+      const regular = new Date(2026, 2, 8, 9).getTime();
+      expect(loadSchedules()[0].nextRunAt).toBe(regular);
+      await vi.advanceTimersByTimeAsync(14 * 60_000);
+      expect(scan).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(scan).toHaveBeenCalledTimes(2);
+      expect(loadSchedules()[0].scanRetryAt).toBeUndefined();
+      expect(loadSchedules()[0].nextRunAt).toBe(regular);
+      await vi.advanceTimersByTimeAsync(16 * 60_000);
+      expect(scan).toHaveBeenCalledTimes(2);
+      expect(queue).not.toHaveBeenCalled();
+    } finally {
+      hook.unmount();
+      useAppStore.setState({ ready });
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops pending retries on edits and pause, and never retries a partial queue", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 5, 1, 8).getTime());
+    const schedule = createCreatorDownloadSchedule({
+      creator: { service: "patreon", id: "42", name: "Ada" },
+      filters: { ...filters, skipExisting: false }, frequency: "daily", time: "09:00", weekday: 1,
+    });
+    const failure = { code: "network", message: "offline", retryable: true };
+    const scan = vi.spyOn(api, "getCreatorDownloadPosts").mockRejectedValue(failure);
+    const queue = vi.spyOn(api, "downloadCreatorPosts").mockRejectedValue(failure);
+    const failNext = async () => {
+      const row = loadSchedules()[0];
+      clock.mockReturnValue(row.nextRunAt);
+      await runCreatorDownloadSchedule(row, "scheduled");
+      expect(loadSchedules()[0].scanRetryAt).toBe(Date.now() + 900_000);
+    };
+    await failNext();
+    updateSchedule(schedule.id, { enabled: false });
+    updateSchedule(schedule.id, { enabled: true });
+    expect(loadSchedules()[0].scanRetryAt).toBeUndefined();
+    await failNext();
+    updateScheduleSettings(schedule.id, { ...schedule, time: "10:00" });
+    expect(loadSchedules()[0].scanRetryAt).toBeUndefined();
+    await failNext();
+    const row = loadSchedules()[0];
+    clock.mockReturnValue(row.scanRetryAt!);
+    scan.mockResolvedValue({ items: [post("1")], offset: 0, hasMore: false });
+    await runCreatorDownloadSchedule(row, "scheduled");
+    expect(queue).toHaveBeenCalledOnce();
+    expect(loadSchedules()[0].scanRetryAt).toBeUndefined();
+    expect(useAppStore.getState().toasts.some((toast) => toast.message?.includes("Check Downloads"))).toBe(true);
+    clock.mockReturnValue(row.nextRunAt);
+    await runCreatorDownloadSchedule(loadSchedules()[0], "scheduled");
+    expect(loadSchedules()[0].scanRetryAt).toBeUndefined();
   });
 });

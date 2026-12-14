@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { errorMessage } from "../../../shared/lib/constants";
+import { errorMessage, errorRetryable } from "../../../shared/lib/constants";
 import { api } from "../../../shared/api";
 import { useAppStore } from "../../../app/store";
 import { queryClient } from "../../../shared/lib/queryClient";
@@ -28,6 +28,8 @@ export interface CreatorDownloadSchedule {
   /** Anchor for recalculating the next local time after travel or edits. */
   scheduledFrom?: number;
   nextRunAt: number;
+  /** One elapsed-time retry, independent of the regular local clock. */
+  scanRetryAt?: number;
 }
 
 export const DOWNLOAD_SCHEDULES_KEY = "pawchive-creator-download-schedules";
@@ -41,6 +43,7 @@ const MEDIA_KINDS: MediaKind[] = [
   "other",
 ];
 
+const SCAN_RETRY_DELAY = 15 * 60_000;
 const runningSchedules = new Set<string>();
 let lastRead: string | null | undefined = null;
 let unsavedSchedules: CreatorDownloadSchedule[] | null = null;
@@ -114,6 +117,8 @@ function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {
   const legacy = raw.scheduledFrom === undefined;
   const keepSaved = typeof nextRunAt === "number" && Number.isFinite(nextRunAt) &&
     (nextRunAt <= scheduledFrom || (legacy && (nextRunAt <= now || nextLocal < now)));
+  const regular = keepSaved ? nextRunAt : nextLocal;
+  const retry = raw.scanRetryAt;
   return {
     id:
       typeof raw.id === "string" && raw.id
@@ -153,7 +158,9 @@ function normalizeSchedule(value: unknown): CreatorDownloadSchedule | null {
         ? raw.lastRunAt
         : null,
     ...(!legacy ? { scheduledFrom } : {}),
-    nextRunAt: keepSaved ? nextRunAt : nextLocal,
+    nextRunAt: regular,
+    ...(raw.enabled !== false && !legacy && retry === scheduledFrom + SCAN_RETRY_DELAY &&
+      retry < regular ? { scanRetryAt: retry } : {}),
   };
 }
 
@@ -245,7 +252,7 @@ export function updateSchedule(
 ): void {
   saveSchedules(
     loadSchedules().map((schedule) =>
-      schedule.id === id ? { ...schedule, ...patch } : schedule,
+      schedule.id === id ? { ...schedule, ...patch, scanRetryAt: undefined } : schedule,
     ),
   );
 }
@@ -274,6 +281,7 @@ export function updateScheduleSettings(
               toDate: "",
               skipExisting: settings.filters.skipExisting !== false,
             },
+            scanRetryAt: undefined,
             scheduledFrom: now,
             nextRunAt: computeNextRun(
               now,
@@ -297,6 +305,7 @@ export function markScheduleRun(id: string, ranAt = Date.now()): void {
       schedule.id === id
         ? {
             ...schedule,
+            scanRetryAt: undefined,
             scheduledFrom: ranAt,
             lastRunAt: ranAt,
             nextRunAt: computeNextRun(
@@ -327,6 +336,21 @@ export function describeSchedule(schedule: CreatorDownloadSchedule): string {
   return `Daily at ${schedule.time}`;
 }
 
+function deferFailedScan(schedule: CreatorDownloadSchedule): boolean {
+  const rows = loadSchedules();
+  const current = rows.find((row) => row.id === schedule.id);
+  if (!current?.enabled || current.scheduledFrom !== schedule.scheduledFrom ||
+      current.nextRunAt !== schedule.nextRunAt) return false;
+  const now = Date.now();
+  const regular = computeNextRun(now, current.frequency, current.time, current.weekday);
+  const retry = now + SCAN_RETRY_DELAY;
+  if (regular <= retry) return false;
+  saveSchedules(rows.map((row) => row === current
+    ? { ...row, scheduledFrom: now, nextRunAt: regular, scanRetryAt: retry }
+    : row));
+  return true;
+}
+
 /**
  * Run one scheduled creator download. Uses the newest matching posts and the
  * schedule's saved skip setting, so a schedule can either pick up only new
@@ -334,6 +358,7 @@ export function describeSchedule(schedule: CreatorDownloadSchedule): string {
  */
 export async function runCreatorDownloadSchedule(
   schedule: CreatorDownloadSchedule,
+  trigger: "manual" | "scheduled" = "manual",
 ): Promise<CreatorDownloadResult | null> {
   if (runningSchedules.has(schedule.id)) return null;
   const blocked = useAppStore.getState().settings.blockedCreators;
@@ -348,6 +373,11 @@ export async function runCreatorDownloadSchedule(
     return null;
   }
   runningSchedules.add(schedule.id);
+  // A missed regular occurrence supersedes an overdue retry.
+  const regularDue = trigger === "scheduled" && schedule.nextRunAt <= Date.now();
+  let scanning = true;
+  let deferred = false;
+  let consumed = false;
   try {
     const filters = {
       ...schedule.filters,
@@ -359,6 +389,7 @@ export async function runCreatorDownloadSchedule(
       creatorId: schedule.creator.id,
       filters,
     });
+    scanning = false;
     if (scan.posts.length === 0) {
       useAppStore.getState().toast(
         "info",
@@ -366,6 +397,16 @@ export async function runCreatorDownloadSchedule(
         `${schedule.creator.name}: no matching posts.`,
       );
       return null;
+    }
+    // Consume a pending retry before the first potentially mutating call.
+    if (schedule.scanRetryAt) {
+      const current = loadSchedules().find((row) => row.id === schedule.id);
+      if (!current?.enabled || current.scanRetryAt !== schedule.scanRetryAt) {
+        consumed = true;
+        return null;
+      }
+      markScheduleRun(schedule.id);
+      consumed = true;
     }
     const result = await api.downloadCreatorPosts({
       service: schedule.creator.service,
@@ -386,15 +427,18 @@ export async function runCreatorDownloadSchedule(
     );
     return result;
   } catch (error) {
+    deferred = scanning && regularDue && errorRetryable(error) === true && deferFailedScan(schedule);
     useAppStore.getState().toast(
       "error",
       `Scheduled download failed for ${schedule.creator.name}`,
-      `${errorMessage(error)} Check Downloads before using Run now. The regular schedule continues.`,
+      deferred
+        ? `${errorMessage(error)} Pawchive will retry the scan once in 15 minutes.`
+        : `${errorMessage(error)} Check Downloads before using Run now. The regular schedule continues.`,
     );
     return null;
   } finally {
     runningSchedules.delete(schedule.id);
-    markScheduleRun(schedule.id);
+    if (!deferred && !consumed) markScheduleRun(schedule.id);
   }
 }
 
@@ -408,8 +452,8 @@ export function useDownloadScheduler(): void {
       if (disposed) return;
       const now = Date.now();
       for (const schedule of loadSchedules()) {
-        if (schedule.enabled && schedule.nextRunAt <= now) {
-          void runCreatorDownloadSchedule(schedule);
+        if (schedule.enabled && (schedule.scanRetryAt ?? schedule.nextRunAt) <= now) {
+          void runCreatorDownloadSchedule(schedule, "scheduled");
         }
       }
     };

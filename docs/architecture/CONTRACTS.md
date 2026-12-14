@@ -123,7 +123,10 @@ remounts, the fixed search route key and scroll restoration.
   feeds apply the effective values client-side; the backend skips the global
   media, unavailable and keyword filters for creator pages.
 - `localStorage["pawchive-creator-download-schedules"]` — recurring creator
-  download schedules.
+  download schedules. Rows without `scanRetryAt` have no pending retry. An
+  enabled schedule can retry a transient scan once, 15 minutes after its
+  `scheduledFrom` anchor, before the next regular occurrence. Editing or
+  pausing drops the retry. Manual runs and queue failures never add one.
 - `sessionStorage["pawchive-creator-tab:<service>:<creatorId>"]` — selected
   creator profile tab.
 - `sessionStorage["pawchive-creator-sort:<service>:<creatorId>"]` — selected
