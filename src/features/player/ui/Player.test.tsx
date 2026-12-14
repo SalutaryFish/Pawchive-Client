@@ -280,9 +280,14 @@ describe("player", () => {
     const video = document.querySelector("video") as HTMLVideoElement;
     await waitFor(() => expect(video.src).toBe(hlsItem.url));
 
+    fireEvent.loadedMetadata(video);
+    video.currentTime = 52;
     fireEvent.error(video);
 
     await waitFor(() => expect(video.src).toBe(hlsItem.downloadUrl));
+    video.currentTime = 0;
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(52);
   });
 
   it("shows the playing video instead of the artwork in the mini player", async () => {

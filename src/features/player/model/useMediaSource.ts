@@ -304,6 +304,7 @@ export function useMediaSource({
     if (!item) return;
 
     if (action.type === "hls") {
+      rememberPosition();
       fallbacksRef.current.hls = item.id;
       loadedItemRef.current = null;
       setSource(action.url);
