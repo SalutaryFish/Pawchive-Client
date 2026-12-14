@@ -120,9 +120,9 @@ pub fn media_kind_for_file(file: &FileRef) -> MediaKind {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub struct Post {
-    #[serde(default, deserialize_with = "string_or_default")]
+    #[serde(default, deserialize_with = "super::common::archive_id")]
     pub id: String,
-    #[serde(default, deserialize_with = "string_or_default")]
+    #[serde(default, deserialize_with = "super::common::archive_id")]
     pub user: String,
     #[serde(default, deserialize_with = "string_or_default")]
     pub service: String,
@@ -152,9 +152,9 @@ pub struct Post {
     pub has_full: Option<bool>,
     #[serde(default)]
     pub origin: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::common::optional_id")]
     pub next: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::common::optional_id")]
     pub prev: Option<String>,
     #[serde(default)]
     pub poll: Value,
@@ -326,7 +326,7 @@ impl Post {
 pub struct Announcement {
     #[serde(default, deserialize_with = "string_or_default")]
     pub service: String,
-    #[serde(default, deserialize_with = "string_or_default")]
+    #[serde(default, deserialize_with = "super::common::archive_id")]
     pub user_id: String,
     #[serde(default, deserialize_with = "string_or_default")]
     pub hash: String,
@@ -350,9 +350,9 @@ pub struct CommentRevision {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub struct Comment {
-    #[serde(default, deserialize_with = "string_or_default")]
+    #[serde(default, deserialize_with = "super::common::archive_id")]
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::common::optional_id")]
     pub parent_id: Option<String>,
     #[serde(default, deserialize_with = "string_or_default")]
     pub commenter: String,

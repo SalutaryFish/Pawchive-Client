@@ -67,6 +67,22 @@ pub(crate) fn flex_ts<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Opti
     Ok(parse_timestamp(&value))
 }
 
+// Only identifiers can change representation. Preserve leading zeroes in strings.
+pub(crate) fn optional_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Null => Ok(None),
+        Value::String(s) => Ok(Some(s)),
+        Value::Number(n) if n.is_u64() || n.is_i64() => Ok(Some(n.to_string())),
+        _ => Err(serde::de::Error::custom(
+            "expected a string or integer identifier",
+        )),
+    }
+}
+
+pub(crate) fn archive_id<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(optional_id(d)?.unwrap_or_default())
+}
+
 /// Some archive records use JSON null where the schema says string. Treat
 /// null and missing values as an empty string so one malformed field cannot
 /// reject an otherwise usable post or comment.

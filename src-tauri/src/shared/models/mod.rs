@@ -27,6 +27,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn profile_accepts_numeric_and_legacy_identifiers() {
+        let profile: CreatorProfile =
+            serde_json::from_str(include_str!("fixtures/profile.json")).unwrap();
+        assert_eq!(profile.relation_id.as_deref(), Some("12345"));
+        for (raw, expected) in [(r#""001""#, Some("001")), ("null", None)] {
+            let profile: CreatorProfile =
+                serde_json::from_str(&format!(r#"{{"id":42,"relation_id":{raw}}}"#)).unwrap();
+            assert_eq!(profile.id, "42");
+            assert_eq!(profile.relation_id.as_deref(), expected);
+        }
+        assert!(serde_json::from_str::<CreatorProfile>(r#"{"id":false}"#).is_err());
+    }
+
+    #[test]
     fn parses_mixed_timestamp_shapes() {
         assert_eq!(
             parse_timestamp(&serde_json::json!(1672534800)),

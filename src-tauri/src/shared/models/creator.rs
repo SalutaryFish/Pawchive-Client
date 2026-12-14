@@ -4,13 +4,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub struct CreatorSummary {
-    #[serde(default, deserialize_with = "string_or_default")]
+    #[serde(default, deserialize_with = "super::common::archive_id")]
     pub id: String,
     #[serde(default, deserialize_with = "string_or_default")]
     pub name: String,
     #[serde(default, deserialize_with = "string_or_default")]
     pub service: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::common::optional_id")]
     pub public_id: Option<String>,
     #[serde(default, deserialize_with = "flex_ts")]
     pub indexed: Option<i64>,
@@ -33,19 +33,19 @@ pub struct CreatorSummary {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub struct CreatorProfile {
-    #[serde(default, deserialize_with = "string_or_default")]
+    #[serde(default, deserialize_with = "super::common::archive_id")]
     pub id: String,
     #[serde(default, deserialize_with = "string_or_default")]
     pub name: String,
     #[serde(default, deserialize_with = "string_or_default")]
     pub service: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::common::optional_id")]
     pub public_id: Option<String>,
     #[serde(default, deserialize_with = "flex_ts")]
     pub indexed: Option<i64>,
     #[serde(default, deserialize_with = "flex_ts")]
     pub updated: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "super::common::optional_id")]
     pub relation_id: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
