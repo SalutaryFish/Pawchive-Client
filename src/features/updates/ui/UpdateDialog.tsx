@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Download, Sparkles } from "lucide-react";
 import { api } from "../../../shared/api";
 import { pendingUpdateVersion, useAppStore } from "../../../app/store";
@@ -11,6 +12,7 @@ import { Button, Modal } from "../../../shared/ui";
  * version, so the prompt stays hidden until a newer release appears.
  */
 export function UpdateDialog() {
+  const [opening, setOpening] = useState(false);
   const info = useAppStore((state) => state.updateInfo);
   const dismissedVersion = useAppStore(
     (state) => state.settings.dismissedUpdateVersion,
@@ -27,9 +29,18 @@ export function UpdateDialog() {
     void dismissUpdate();
   };
 
-  const openRelease = () => {
-    void api.openExternal(info.url).catch(() => undefined);
-    dismiss();
+  const openRelease = async () => {
+    setOpening(true);
+    try {
+      await api.openExternal(info.url);
+      if (useAppStore.getState().updateInfo?.latestVersion === info.latestVersion) {
+        dismiss();
+      }
+    } catch (error) {
+      useAppStore.getState().reportError(error, "Could not open the release page");
+    } finally {
+      setOpening(false);
+    }
   };
 
   return (
@@ -47,7 +58,7 @@ export function UpdateDialog() {
           <Button variant="ghost" onClick={dismiss}>
             Dismiss
           </Button>
-          <Button variant="primary" onClick={openRelease}>
+          <Button variant="primary" loading={opening} onClick={openRelease}>
             <Download className="mr-1.5 h-3.5 w-3.5" />
             Get version {version}
           </Button>

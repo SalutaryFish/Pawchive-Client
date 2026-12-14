@@ -46,6 +46,18 @@ describe("UpdateDialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("keeps a failed release link available for retry", async () => {
+    useAppStore.setState({ toasts: [] });
+    vi.mocked(api.openExternal).mockRejectedValueOnce(new Error("No browser"));
+    render(<UpdateDialog />);
+    fireEvent.click(screen.getByRole("button", { name: "Get version 1.0.4" }));
+    await waitFor(() => expect(useAppStore.getState().toasts[0]?.kind).toBe("error"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(api.saveSettings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Get version 1.0.4" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("opens the release and dismisses the prompt", async () => {
     render(<UpdateDialog />);
     fireEvent.click(
