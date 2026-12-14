@@ -18,6 +18,7 @@ pub(crate) fn write(path: &Path, bundle: &SettingsBundle) -> AppResult<()> {
         .unwrap_or("pawchive-settings.json");
     let temp = parent.join(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4()));
     let bytes = serde_json::to_vec_pretty(bundle)?;
+    check_size(bytes.len())?;
     std::fs::write(&temp, bytes)?;
     super::files::publish(&temp, path)
 }
@@ -29,13 +30,18 @@ pub(crate) fn default_export_path(directory: &Path) -> PathBuf {
     directory.join(format!("pawchive-settings-{stamp}.json"))
 }
 
-pub(crate) fn parse(contents: &str) -> AppResult<SettingsBundle> {
-    if contents.len() > MAX_SETTINGS_BUNDLE_BYTES {
+fn check_size(bytes: usize) -> AppResult<()> {
+    if bytes > MAX_SETTINGS_BUNDLE_BYTES {
         return Err(AppError::Validation(format!(
             "the settings backup is too large (max {} MB)",
             MAX_SETTINGS_BUNDLE_BYTES / (1024 * 1024)
         )));
     }
+    Ok(())
+}
+
+pub(crate) fn parse(contents: &str) -> AppResult<SettingsBundle> {
+    check_size(contents.len())?;
     let contents = contents.trim_start_matches('\u{feff}');
     let value = serde_json::from_str::<serde_json::Value>(contents).map_err(|error| {
         AppError::Validation(format!("could not read the settings backup: {error}"))
@@ -135,6 +141,18 @@ mod tests {
 
         let parsed = parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(parsed.settings.volume, 0.8);
+    }
+
+    #[test]
+    fn oversized_export_preserves_the_previous_backup() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("backup.json");
+        write(&path, &sample()).unwrap();
+        let mut large = sample();
+        large.creator_filters.get_mut("fanbox:7").unwrap().keywords =
+            vec!["a".repeat(MAX_SETTINGS_BUNDLE_BYTES)];
+        assert!(matches!(write(&path, &large), Err(AppError::Validation(_))));
+        assert!(parse(&std::fs::read_to_string(path).unwrap()).is_ok());
     }
 
     #[test]

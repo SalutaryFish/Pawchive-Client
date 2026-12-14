@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Reject settings exports over 5 MiB before replacing a usable backup.
 - Report failed password saves and removals so they can be retried.
 - Keep the previous backup, account or password file if replacing it fails.
 - Account login and logout now keep the in-memory session consistent when the
