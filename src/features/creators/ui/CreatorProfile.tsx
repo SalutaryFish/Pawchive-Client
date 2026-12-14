@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../../shared/api";
+import { acknowledgeFavorite } from "../model/favoriteUpdates";
 import { useFavoriteCreator } from "../model/useFavoriteCreator";
 import { errorMessage } from "../../../shared/lib/constants";
 import {
@@ -289,6 +290,11 @@ function CreatorProfileContent({
     public_id: details?.public_id ?? summary?.public_id ?? null,
   });
   const updated = details?.updated ?? summary?.updated;
+  useEffect(() => {
+    if (summary?.is_favorite && tab === "posts" && !postQuery && posts.isSuccess && !posts.isFetching) {
+      acknowledgeFavorite(service, creatorId, updated);
+    }
+  }, [summary?.is_favorite, tab, postQuery, posts.isSuccess, posts.isFetching, service, creatorId, updated]);
   const favorited = summary?.favorited;
   const everImported = details?.ever_imported ?? summary?.ever_imported;
   const backTarget =

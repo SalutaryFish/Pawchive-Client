@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../shared/api";
 import { SearchPage } from "./Search";
@@ -60,7 +60,7 @@ describe("search page", () => {
     wrapper(<SearchPage query="found" />);
     expect(await screen.findByText("Found post")).toBeInTheDocument();
     for (const name of ["Oldest", "Newest", "Relevance", "Creator A–Z"]) {
-      expect(screen.getByRole("option", { name: name + " (per page)" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: name + " (loaded results)" })).toBeInTheDocument();
     }
     expect(api.searchAll).toHaveBeenCalledWith(
       expect.objectContaining({ query: "found", offset: 0 }),
@@ -72,6 +72,7 @@ describe("search page", () => {
       posts: [], creators: [], offset: 0, hasMore: true, query: "empty", limitations: [],
     });
     wrapper(<SearchPage query="empty" />);
+    await waitFor(() => expect(api.searchAll).toHaveBeenCalledTimes(4));
     expect(await screen.findByText("Load next page")).toBeEnabled();
     expect(screen.queryByText(/loading the next page/i)).not.toBeInTheDocument();
   });

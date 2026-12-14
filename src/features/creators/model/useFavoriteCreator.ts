@@ -1,3 +1,4 @@
+import { forgetFavorite } from "./favoriteUpdates";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../../shared/api";
 import { useAppStore } from "../../../app/store";
@@ -26,6 +27,7 @@ export function useFavoriteCreator(target: FavoriteCreatorTarget) {
         favorited,
       }),
     onSuccess: (favorited) => {
+      if (!favorited) forgetFavorite(target.service, target.id);
       toast(
         "success",
         favorited ? "Creator added to favorites" : "Creator removed from favorites",

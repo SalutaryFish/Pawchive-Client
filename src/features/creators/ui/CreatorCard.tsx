@@ -1,4 +1,5 @@
-import { memo } from "react";
+import { acknowledgeFavorite, hasFavoriteUpdate } from "../model/favoriteUpdates";
+import { memo, useEffect } from "react";
 import { Users } from "lucide-react";
 import { creatorNameLooksAsmr, loadCreatorFilter } from "../../../shared/lib/creatorFilters";
 import { cn, formatRelative, shortNumber } from "../../../shared/lib/format";
@@ -31,6 +32,13 @@ function CreatorCardBody({ creator }: { creator: CreatorSummary }) {
     (state) => state.settings.showCreatorUpdated,
   );
   const favorite = useFavoriteCreator(creator);
+  const hasUpdates = hasFavoriteUpdate(creator);
+  useEffect(() => {
+    if (creator.is_favorite && !hasUpdates) acknowledgeFavorite(creator.service, creator.id, creator.updated);
+  }, [creator, hasUpdates]);
+  const updateBadge = hasUpdates ? (
+    <Badge tone="accent" className="shrink-0">New updates</Badge>
+  ) : null;
 
   const open = () =>
     navigate({
@@ -78,6 +86,7 @@ function CreatorCardBody({ creator }: { creator: CreatorSummary }) {
                   ASMR
                 </Badge>
               ) : null}
+              {updateBadge}
               {creator.ever_imported === false ? (
                 <NotImportedBadge
                   creator
@@ -184,7 +193,8 @@ function CreatorCardBody({ creator }: { creator: CreatorSummary }) {
               ASMR
             </Badge>
           ) : null}
-          {creator.ever_imported === false ? (
+          {updateBadge}
+              {creator.ever_imported === false ? (
             <NotImportedBadge creator className="shrink-0 px-1 py-0 text-[8px]" />
           ) : null}
           {creator.updated ? (

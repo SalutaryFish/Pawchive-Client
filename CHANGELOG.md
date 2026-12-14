@@ -8,6 +8,10 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Resume unfinished audio and video from Home and use picture-in-picture on supported webviews.
+- Flag favorites when the archive reports a newer update.
+- Sort search results across loaded pages and scan beyond empty filtered pages.
+
 - Opt into library backups in Settings. Merge playlists, resume positions,
   paused schedules and completed download records without replacing local
   library entries. Copy media files separately.

@@ -1,4 +1,5 @@
 import {
+  PictureInPicture2,
   Expand,
   ListMusic,
   LoaderCircle,
@@ -260,6 +261,7 @@ export function ExpandedControls({
   onToggleQueue,
   onAddToPlaylist,
   fullscreen,
+  onTogglePicture,
   onToggleFullscreen,
   onOpenPost,
   onOpenCreator,
@@ -286,6 +288,7 @@ export function ExpandedControls({
   onToggleQueue: () => void;
   onAddToPlaylist: () => void;
   fullscreen: boolean;
+  onTogglePicture?: () => void;
   onToggleFullscreen: () => void;
   onOpenPost: () => void;
   onOpenCreator: () => void;
@@ -333,6 +336,10 @@ export function ExpandedControls({
             className="text-white/70 hover:bg-white/10 hover:text-white"
             onClick={onToggleQueue}
           />
+          {onTogglePicture && (
+            <IconButton label="Picture-in-picture" icon={PictureInPicture2}
+              size="sm" onClick={onTogglePicture} />
+          )}
           {!isMobile ? (
             <IconButton
               label={fullscreen ? "Exit fullscreen" : "Fullscreen"}

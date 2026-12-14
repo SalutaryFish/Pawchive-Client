@@ -14,6 +14,7 @@ import { api } from "../../../shared/api";
 import { errorMessage } from "../../../shared/lib/constants";
 import { nextOffset } from "../../../shared/query/pagination";
 import { visibleCreators } from "../../creators/model/feed";
+import { rankLoaded } from "../model/results";
 import { visiblePosts } from "../../posts/model/feed";
 import { rememberActivePostFeed } from "../../posts/model/postNavigation";
 import { queryKeys } from "../../../shared/query/keys";
@@ -134,11 +135,11 @@ export function SearchPage({ query }: { query: string }) {
 
   const posts = useMemo(
     () =>
-      visiblePosts(
+      rankLoaded(visiblePosts(
         (results.data?.pages ?? []).flatMap((page) => page.posts),
         blockedCreators,
-      ),
-    [results.data, blockedCreators],
+      ), sort, debounced),
+    [results.data, blockedCreators, sort, debounced],
   );
 
   const creators = useMemo(() => {
@@ -167,11 +168,23 @@ export function SearchPage({ query }: { query: string }) {
     }
   }, [results.isFetching, results.dataUpdatedAt]);
 
+  // Cap automatic lookahead at three requests, even for a repeating archive page.
+  const pages = results.data?.pages ?? [];
+  const emptyTail = pages.slice(-4).reverse().findIndex(page => page.posts.length > 0);
+  const emptyCount = emptyTail < 0 ? Math.min(pages.length, 4) : emptyTail;
+  const manual = emptyCount >= 4 || results.isFetchNextPageError;
+  useEffect(() => {
+    if (valid && content !== "creators" && emptyCount > 0 && !manual &&
+        results.hasNextPage && !results.isFetching && !results.isError) {
+      void results.fetchNextPage({ cancelRefetch: false });
+    }
+  }, [content, emptyCount, manual, results, valid]);
+
   const loadMorePosts = useCallback(() => {
-    if (results.hasNextPage && !results.isFetchingNextPage) {
+    if (!manual && results.hasNextPage && !results.isFetching) {
       void results.fetchNextPage();
     }
-  }, [results]);
+  }, [manual, results]);
 
   const loadMoreCreators = useCallback(() => {
     if (creatorSearch.hasNextPage && !creatorSearch.isFetchingNextPage) {
@@ -285,10 +298,10 @@ export function SearchPage({ query }: { query: string }) {
                 aria-label="Sort posts"
                 className="ml-auto h-8 rounded-lg border border-line/70 bg-base/55 px-2 text-[11px] text-ink outline-none"
               >
-                <option value="relevance">Relevance (per page)</option>
-                <option value="newest">Newest (per page)</option>
-                <option value="oldest">Oldest (per page)</option>
-                <option value="creator">Creator A–Z (per page)</option>
+                <option value="relevance">Relevance (loaded results)</option>
+                <option value="newest">Newest (loaded results)</option>
+                <option value="oldest">Oldest (loaded results)</option>
+                <option value="creator">Creator A–Z (loaded results)</option>
               </select>
             </>
           ) : (
@@ -390,7 +403,7 @@ export function SearchPage({ query }: { query: string }) {
             <section>
               <SectionHeader
                 eyebrow="Posts"
-                title={`${posts.length} matching post${posts.length === 1 ? "" : "s"} on this page`}
+                title={`${posts.length} matching post${posts.length === 1 ? "" : "s"} loaded`}
                 description={
                   limitations.length > 0
                     ? limitations.join(" ")
@@ -400,7 +413,7 @@ export function SearchPage({ query }: { query: string }) {
               {posts.length === 0 ? (
                 results.hasNextPage ? (
                   <div className="flex flex-col items-center gap-3 py-10 text-muted">
-                    <p className="text-xs">No matches on this page.</p>
+                    <p className="text-xs">No matches in the loaded pages.</p>
                     <Button
                       size="sm"
                       variant="secondary"
@@ -432,6 +445,11 @@ export function SearchPage({ query }: { query: string }) {
                     itemHeight={postMetrics.rowHeight}
                     onEndReached={loadMorePosts}
                   />
+                  {manual && results.hasNextPage && !results.isFetchingNextPage ? (
+                    <Button variant="secondary" onClick={() => void results.fetchNextPage()}>
+                      Load next page
+                    </Button>
+                  ) : null}
                   {results.isFetchingNextPage ? (
                     <div className="flex justify-center py-5">
                       <LoaderCircle className="h-5 w-5 animate-spin text-accent" />

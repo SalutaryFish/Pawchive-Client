@@ -1,3 +1,4 @@
+import { ContinueWatching } from "../../player/ui/ContinueWatching";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, Download, LoaderCircle, Play, Plus, Star } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -272,6 +273,7 @@ export function HomePage() {
 
   return (
     <div className="space-y-9 pb-10">
+      <ContinueWatching />
       <section>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-accent">
