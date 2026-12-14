@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Reject empty MEGA and Proton files before reporting a successful download.
 - Allow pinch zoom on mobile webviews that support it.
 - Release video metadata probes when leaving a post and skip unavailable
   media.

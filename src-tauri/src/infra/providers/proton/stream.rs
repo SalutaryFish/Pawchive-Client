@@ -76,6 +76,7 @@ pub async fn download_resolved_to_path<F>(
 where
     F: FnMut(u64, Option<u64>),
 {
+    crate::infra::providers::check_download_size(file.size)?;
     if file.size > max_bytes {
         return Err(AppError::Validation(
             "the Proton Drive file exceeds the size limit".into(),
@@ -86,13 +87,6 @@ where
         .map_err(|error| AppError::Io(format!("could not create Proton Drive file: {error}")))?;
     let mut output = BufWriter::with_capacity(1024 * 1024, output);
     progress(0, Some(file.size));
-    if file.size == 0 {
-        output
-            .flush()
-            .await
-            .map_err(|error| AppError::Io(format!("could not flush Proton Drive file: {error}")))?;
-        return Ok((file, 0));
-    }
 
     let reader = match token {
         Some(token) => tokio::select! {

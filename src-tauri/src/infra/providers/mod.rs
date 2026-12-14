@@ -4,6 +4,15 @@ pub(crate) mod proton;
 pub(crate) mod remote;
 use serde::{Deserialize, Serialize};
 
+fn check_download_size(size: u64) -> crate::shared::error::AppResult<()> {
+    if size == 0 {
+        return Err(crate::shared::error::AppError::Unavailable(
+            "the provider returned an empty file".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Where an attachment is actually served from.
 ///
 /// Pawchive-hosted files are the default. Posts also embed links to external
@@ -205,6 +214,12 @@ pub(crate) async fn resolve_attachment_kind(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requires_nonempty_encrypted_downloads() {
+        assert!(check_download_size(0).is_err());
+        assert!(check_download_size(1).is_ok());
+    }
 
     #[test]
     fn classifies_archive_and_provider_hosts() {
