@@ -449,6 +449,13 @@ pub(super) struct GofileFile {
     pub(super) link: String,
 }
 
+fn download_link(value: &Value) -> Option<&str> {
+    ["link", "directLink"]
+        .into_iter()
+        .filter_map(|field| value.get(field)?.as_str())
+        .find(|link| link.starts_with("https://"))
+}
+
 pub(super) fn pick_gofile_file(data: &Value) -> AppResult<GofileFile> {
     if data.get("canAccess").and_then(Value::as_bool) == Some(false) {
         return Err(AppError::Unavailable(
@@ -471,11 +478,7 @@ pub(super) fn pick_gofile_file(data: &Value) -> AppResult<GofileFile> {
         .filter(|name| !name.trim().is_empty())
         .unwrap_or("gofile-media")
         .to_string();
-    let link = value
-        .get("link")
-        .or_else(|| value.get("directLink"))
-        .and_then(Value::as_str)
-        .filter(|link| link.starts_with("https://"))
+    let link = download_link(&value)
         .ok_or_else(|| {
             AppError::Unavailable("GoFile did not provide a download link for this file".into())
         })?
@@ -497,7 +500,7 @@ fn collect_gofile_files(value: &Value, depth: usize, files: &mut Vec<(u8, u64, V
             .and_then(Value::as_str)
             .unwrap_or_default();
         let size = value.get("size").and_then(Value::as_u64).unwrap_or(0);
-        if size > 0 && value.get("link").and_then(Value::as_str).is_some() {
+        if size > 0 && download_link(value).is_some() {
             files.push((media_priority(name), size, value.clone()));
         }
         return;
@@ -740,6 +743,13 @@ fn rc4(text: &str, key: &[u8]) -> Option<String> {
 mod tests {
     use super::gofile_children;
     use serde_json::json;
+
+    #[test]
+    fn accepts_gofile_direct_link_alone() {
+        let data = json!({"type":"file", "name":"clip.mp4", "size":42, "directLink":"https://example.org/clip"});
+        let file = super::pick_gofile_file(&data).unwrap();
+        assert_eq!(file.link, "https://example.org/clip");
+    }
 
     #[test]
     fn reads_object_and_array_children() {
