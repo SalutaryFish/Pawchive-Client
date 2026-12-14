@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Allow pinch zoom on mobile webviews that support it.
 - Release video metadata probes when leaving a post and skip unavailable
   media.
 - Reveal image and queue actions when keyboard focus enters the row.
