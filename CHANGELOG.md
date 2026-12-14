@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Explain how to retry a failed scheduled download and check for partially
+  queued files.
 - Distinguish omitted and empty backup collections. Clearing a local
   collection from an empty backup requires explicit opt-in.
 - Load secondary screens on demand to reduce the initial JavaScript bundle.

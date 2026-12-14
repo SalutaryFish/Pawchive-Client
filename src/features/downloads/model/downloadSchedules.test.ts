@@ -282,4 +282,17 @@ describe("creator download schedules", () => {
       clock.mockRestore();
     }
   });
+
+  it("explains manual recovery when a scheduled scan fails", async () => {
+    const schedule = createCreatorDownloadSchedule({
+      creator: { service: "patreon", id: "42", name: "Ada" },
+      filters, frequency: "daily", time: "09:00", weekday: 1,
+    });
+    vi.spyOn(api, "getCreatorDownloadPosts").mockRejectedValue(new Error("Offline"));
+    const queue = vi.spyOn(api, "downloadCreatorPosts");
+    await runCreatorDownloadSchedule(schedule);
+    expect(queue).not.toHaveBeenCalled();
+    expect(useAppStore.getState().toasts[0].message).toContain("Run now");
+    expect(loadSchedules()[0].nextRunAt).toBeGreaterThan(Date.now());
+  });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { errorMessage } from "../../../shared/lib/constants";
 import { api } from "../../../shared/api";
 import { useAppStore } from "../../../app/store";
 import { queryClient } from "../../../shared/lib/queryClient";
@@ -385,9 +386,11 @@ export async function runCreatorDownloadSchedule(
     );
     return result;
   } catch (error) {
-    useAppStore
-      .getState()
-      .reportError(error, `Could not run scheduled download for ${schedule.creator.name}`);
+    useAppStore.getState().toast(
+      "error",
+      `Scheduled download failed for ${schedule.creator.name}`,
+      `${errorMessage(error)} Check Downloads before using Run now. The regular schedule continues.`,
+    );
     return null;
   } finally {
     runningSchedules.delete(schedule.id);
