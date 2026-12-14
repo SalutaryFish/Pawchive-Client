@@ -55,6 +55,7 @@ function PlaylistCard({
         aria-label={`Open playlist ${playlist.name}`}
         onClick={() => navigate({ name: "playlist", playlistId: playlist.id })}
         onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             navigate({ name: "playlist", playlistId: playlist.id });
@@ -131,6 +132,7 @@ function PlaylistCard({
       aria-label={`Open playlist ${playlist.name}`}
       onClick={() => navigate({ name: "playlist", playlistId: playlist.id })}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           navigate({ name: "playlist", playlistId: playlist.id });

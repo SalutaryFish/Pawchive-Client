@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../shared/api";
 import { HomePage } from "./Home";
@@ -52,5 +52,11 @@ describe("home page", () => {
     expect(await screen.findByText("Watch later")).toBeInTheDocument();
     expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument();
     expect(screen.getByText("Your playlists")).toBeInTheDocument();
+  });
+
+  it.each(["Enter", " "])("leaves %s on a nested playlist button to the button", async (key) => {
+    wrapper(<HomePage />);
+    const button = await screen.findByLabelText("Download playlist");
+    expect(fireEvent.keyDown(button, { key })).toBe(true);
   });
 });
