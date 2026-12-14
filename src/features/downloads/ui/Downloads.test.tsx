@@ -288,6 +288,20 @@ describe("downloads page", () => {
     });
   });
 
+  it("includes today exactly once in creator date presets", async () => {
+    wrapper(<DownloadsPage />);
+    await screen.findByText("Active video");
+    fireEvent.click(screen.getByRole("button", { name: "Choose creator" }));
+    fireEvent.click(await screen.findByText("Ada"));
+    for (const days of [30, 90]) {
+      fireEvent.click(await screen.findByRole("button", { name: `Last ${days} days` }));
+      const start = screen.getByLabelText("From date") as HTMLInputElement;
+      const end = screen.getByLabelText("To date") as HTMLInputElement;
+      // Date inputs expose UTC midnight for each selected calendar date.
+      expect((end.valueAsNumber - start.valueAsNumber) / 86_400_000 + 1).toBe(days);
+    }
+  });
+
   it("opens the creator download dialog", async () => {
     wrapper(<DownloadsPage />);
     await screen.findByText("Active video");

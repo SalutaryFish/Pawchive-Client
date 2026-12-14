@@ -81,12 +81,6 @@ function localDateInput(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function daysAgo(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  return localDateInput(date);
-}
-
 function PostThumb({ post }: { post: PostSummary }) {
   const [failed, setFailed] = useState(false);
   const kind = post.mediaKinds[0] ?? "other";
@@ -474,15 +468,16 @@ export function CreatorDownloadDialog({
       setToDate("");
       return;
     }
-    const today = localDateInput(new Date());
-    if (preset === "30d") {
-      setFromDate(daysAgo(30));
-    } else if (preset === "90d") {
-      setFromDate(daysAgo(90));
+    const today = new Date();
+    setToDate(localDateInput(today));
+    if (preset === "year") {
+      setFromDate(`${today.getFullYear()}-01-01`);
     } else {
-      setFromDate(`${new Date().getFullYear()}-01-01`);
+      // Both endpoints are inclusive, so today counts as the first day.
+      const days = preset === "30d" ? 30 : 90;
+      const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1);
+      setFromDate(localDateInput(start));
     }
-    setToDate(today);
   };
 
   const creatorSearchText = debouncedCreatorSearch.toLowerCase();
