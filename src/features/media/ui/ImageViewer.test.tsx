@@ -5,6 +5,7 @@ import { api } from "../../../shared/api";
 import { DEFAULT_SETTINGS } from "../../../shared/lib/constants";
 import type { Attachment } from "../../../shared/types";
 import { clearImagePrefetchCache } from "../model/imagePrefetch";
+import { Modal } from "../../../shared/ui";
 import { ImageViewer } from "./ImageViewer";
 
 vi.mock("../../../shared/api", () => ({
@@ -44,6 +45,25 @@ describe("image viewer comic mode", () => {
     vi.clearAllMocks();
     useAppStore.setState({ settings: DEFAULT_SETTINGS });
     clearImagePrefetchCache();
+  });
+
+  it("leaves arrow keys to a dialog above the viewer", () => {
+    const change = vi.fn();
+    render(
+      <>
+        <ImageViewer
+          images={[image("one.jpg"), image("two.jpg")]}
+          index={0}
+          onIndexChange={change}
+          onClose={vi.fn()}
+        />
+        <Modal open title="Prompt" onClose={vi.fn()}>
+          <input aria-label="Password" />
+        </Modal>
+      </>,
+    );
+    fireEvent.keyDown(screen.getByLabelText("Password"), { key: "ArrowRight" });
+    expect(change).not.toHaveBeenCalled();
   });
 
   it("shows a loading overlay until the image decodes", () => {

@@ -15,6 +15,7 @@ import {
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
+import { topModalDialog } from "./lib/a11y";
 import { cn } from "./lib/format";
 import { useAppStore } from "../app/store";
 
@@ -363,14 +364,15 @@ export function Modal({
         ? document.activeElement
         : null;
     lockBodyScroll();
+    const isTopDialog = () => topModalDialog() === ref.current;
     const onKey = (event: KeyboardEvent) => {
+      if ((event.key !== "Escape" && event.key !== "Tab") || !isTopDialog()) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         onCloseRef.current();
         return;
       }
-      if (event.key !== "Tab") return;
       const root = ref.current;
       if (!root) return;
       const focusable = Array.from(
@@ -402,7 +404,11 @@ export function Modal({
       }
     };
     window.addEventListener("keydown", onKey, true);
-    const timer = window.setTimeout(() => ref.current?.focus(), 30);
+    const timer = window.setTimeout(() => {
+      if (isTopDialog() && !ref.current?.contains(document.activeElement)) {
+        ref.current?.focus();
+      }
+    }, 30);
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.clearTimeout(timer);

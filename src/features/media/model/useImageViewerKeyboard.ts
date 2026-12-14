@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from "react";
+import { topModalDialog } from "../../../shared/lib/a11y";
 import { currentWindow } from "../../../shared/lib/window";
 
 /** Keyboard navigation, zoom shortcuts and the focus trap for the viewer. */
@@ -23,6 +24,8 @@ export function useImageViewerKeyboard({
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // A shared dialog (for example a password prompt) overlays the viewer.
+      if (topModalDialog()) return;
       if (event.key === "Tab") {
         const root = rootRef.current;
         if (!root) return;

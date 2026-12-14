@@ -10,3 +10,9 @@ export function activate(
     action();
   }
 }
+
+/** Shared modal portals sit above the image viewer, in DOM order. */
+export function topModalDialog(): Element | undefined {
+  const dialogs = document.querySelectorAll('[data-modal-open="true"] > [role="dialog"]');
+  return dialogs[dialogs.length - 1];
+}

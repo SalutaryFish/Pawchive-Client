@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep Escape, Android Back and keyboard focus in the top dialog, including
+  prompts over the image viewer.
 - Keep schedules running in memory when saving fails, warn about unsaved
   changes and isolate malformed schedule times.
 - Keep daily and weekly downloads at the selected local time after a daylight
