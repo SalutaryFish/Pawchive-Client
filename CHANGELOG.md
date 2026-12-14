@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Reject partial and empty media before caching or converting it, and ignore
+  empty cache entries.
 - Pause the old track during queue switches and ignore its late media events.
 - Reject settings exports over 5 MiB before replacing a usable backup.
 - Report failed password saves and removals so they can be retried.

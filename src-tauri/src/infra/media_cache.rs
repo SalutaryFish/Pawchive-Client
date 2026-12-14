@@ -93,6 +93,11 @@ fn remote_cache_path(
     Ok(cache_dir(state).join(format!("{hash}.{extension}")))
 }
 
+fn usable_cache_file(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+}
+
 pub fn cached_url(state: &AppState, raw: &str) -> AppResult<Option<String>> {
     // MEGA and Proton Drive files are decrypted while streaming and never
     // stored in the plain media cache. The player uses their range servers.
@@ -111,7 +116,7 @@ pub fn cached_url(state: &AppState, raw: &str) -> AppResult<Option<String>> {
         if let Ok(entries) = std::fs::read_dir(cache_dir(state)) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file()
+                if usable_cache_file(&path)
                     && path
                         .file_name()
                         .and_then(|name| name.to_str())
@@ -124,7 +129,7 @@ pub fn cached_url(state: &AppState, raw: &str) -> AppResult<Option<String>> {
         return Ok(None);
     }
     let path = cache_path(state, raw)?;
-    if path.is_file() {
+    if usable_cache_file(&path) {
         Ok(Some(state.media_server.url_for(&path)))
     } else {
         Ok(None)
@@ -166,7 +171,7 @@ pub async fn cache_media(
     } else {
         cache_path(state, raw)?
     };
-    if final_path.is_file() {
+    if usable_cache_file(&final_path) {
         return Ok(state.media_server.url_for(&final_path));
     }
 
@@ -441,6 +446,14 @@ pub(crate) async fn cleanup_stale(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ignores_empty_cache_files() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        assert!(!usable_cache_file(file.path()));
+        std::fs::write(file.path(), b"media").unwrap();
+        assert!(usable_cache_file(file.path()));
+    }
 
     #[test]
     fn rejects_partial_cache_windows() {

@@ -109,7 +109,7 @@ impl TransferProgress<'_> {
 
 /// Copy a response body into an open file with cancellation, an idle read
 /// timeout, a byte cap and throttled progress. The caller owns the file,
-/// temporary-file cleanup and any short-body policy.
+/// temporary-file cleanup and a fallback if the transfer fails.
 pub(crate) async fn copy_response(
     response: &mut reqwest::Response,
     file: &mut BufWriter<tokio::fs::File>,
@@ -119,6 +119,23 @@ pub(crate) async fn copy_response(
     write_error: &str,
     mut progress: Option<&mut TransferProgress<'_>>,
 ) -> AppResult<TransferOutcome> {
+    // Every caller requests the whole file. For a capped 206 the response's
+    // Content-Length describes just the window, not the complete object.
+    let total = if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+        let range = crate::infra::media::content_range(response.headers());
+        match range {
+            Some((0, end, size)) if end + 1 == size && total.is_none_or(|n| n == size) => {
+                Some(size)
+            }
+            _ => {
+                return Err(AppError::Network(
+                    "the file host returned a partial range".into(),
+                ))
+            }
+        }
+    } else {
+        total
+    };
     let mut downloaded = 0u64;
     loop {
         let chunk = if let Some(token) = token {
@@ -146,12 +163,27 @@ pub(crate) async fn copy_response(
         if max_bytes.is_some_and(|max| downloaded > max) {
             return Ok(TransferOutcome::Limit(downloaded));
         }
+        if total.is_some_and(|expected| downloaded > expected) {
+            return Err(AppError::Network(
+                "the file host exceeded the expected file size".into(),
+            ));
+        }
         file.write_all(&chunk)
             .await
             .map_err(|error| AppError::Io(format!("could not write {write_error}: {error}")))?;
         if let Some(progress) = progress.as_deref_mut() {
             progress.report(downloaded, total).await;
         }
+    }
+    if downloaded == 0 {
+        return Err(AppError::Network(
+            "the file host returned an empty response".into(),
+        ));
+    }
+    if total.is_some_and(|expected| downloaded != expected) {
+        return Err(AppError::Network(
+            "the download ended before the full file was received".into(),
+        ));
     }
     Ok(TransferOutcome::Complete(downloaded))
 }
@@ -228,6 +260,48 @@ mod tests {
 
         assert!(matches!(outcome, TransferOutcome::Limit(6)));
         assert_eq!(std::fs::read(&path).unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn refuses_incomplete_media_bodies() {
+        for (status, range, body, expected, valid) in [
+            (206, "bytes 0-2/6", "abc", Some(3), false),
+            (206, "bytes 3-5/6", "def", None, false),
+            (206, "bytes 0-5/6", "abc", None, false),
+            (206, "bytes 0-5/6", "abcdef", Some(6), true),
+            (200, "", "", None, false),
+            (200, "", "abc", Some(6), false),
+            (200, "", "abcdef", Some(3), false),
+            (200, "", "abc", None, true),
+        ] {
+            let server = MockServer::start().await;
+            let mut reply = ResponseTemplate::new(status).set_body_string(body);
+            if !range.is_empty() {
+                reply = reply.insert_header("Content-Range", range);
+            }
+            Mock::given(method("GET"))
+                .respond_with(reply)
+                .mount(&server)
+                .await;
+            let mut response = reqwest::get(server.uri()).await.unwrap();
+            let file = tokio::fs::File::from_std(tempfile::tempfile().unwrap());
+            let mut writer = BufWriter::new(file);
+            let result = copy_response(
+                &mut response,
+                &mut writer,
+                None,
+                None,
+                expected,
+                "media",
+                None,
+            )
+            .await;
+            assert_eq!(
+                matches!(result, Ok(TransferOutcome::Complete(_))),
+                valid,
+                "{status} {range} {body:?}"
+            );
+        }
     }
 
     #[tokio::test]

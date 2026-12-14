@@ -522,7 +522,10 @@ pub async fn transcode_media(
                     response.status().as_u16()
                 )));
             }
-            let total = response.content_length();
+            if crate::infra::media::is_html_content_type(response.headers()) {
+                return Err(AppError::Unavailable("media source returned HTML".into()));
+            }
+            let total = known_size.or_else(|| response.content_length());
             if total.is_some_and(|length| length > source_max_bytes) {
                 return Err(AppError::Validation(
                     "media source exceeds the transcode limit".into(),
