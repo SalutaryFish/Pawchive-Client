@@ -446,13 +446,9 @@ fn retry_after(response: &Response) -> Option<Duration> {
     if let Ok(seconds) = value.trim().parse::<u64>() {
         return Some(Duration::from_secs(seconds));
     }
-    chrono::DateTime::parse_from_rfc2822(value.trim())
-        .ok()
-        .map(|dt| {
-            let now = chrono::Utc::now();
-            let delta = dt.with_timezone(&chrono::Utc) - now;
-            Duration::from_secs(delta.num_seconds().max(0) as u64)
-        })
+    let retry = jiff::fmt::rfc2822::parse(value.trim()).ok()?.timestamp();
+    let seconds = retry.duration_since(jiff::Timestamp::now()).as_secs();
+    Some(Duration::from_secs(seconds.max(0) as u64))
 }
 
 fn extract_error(body: &str) -> Option<String> {

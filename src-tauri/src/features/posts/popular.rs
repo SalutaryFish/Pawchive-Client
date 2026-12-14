@@ -67,11 +67,10 @@ where
             .captures(body)
             .and_then(|c| c.get(1))
             .map(|m| m.as_str().to_string());
-        let published = time_re.captures(body).and_then(|c| c.get(1)).and_then(|m| {
-            chrono::NaiveDateTime::parse_from_str(m.as_str(), "%Y-%m-%d %H:%M:%S")
-                .ok()
-                .map(|dt| dt.and_utc().timestamp())
-        });
+        let published = time_re
+            .captures(body)
+            .and_then(|c| c.get(1))
+            .and_then(|m| crate::shared::models::archive_seconds(m.as_str()));
         let attachment_count = attachments_re
             .captures(body)
             .and_then(|c| c.get(1))

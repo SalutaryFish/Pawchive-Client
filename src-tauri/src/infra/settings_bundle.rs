@@ -26,7 +26,7 @@ pub(crate) fn write(path: &Path, bundle: &SettingsBundle) -> AppResult<()> {
 /// Mobile exports have no save dialog, so they land in the app's documents
 /// folder (visible through the Files app on iOS) with a timestamped name.
 pub(crate) fn default_export_path(directory: &Path) -> PathBuf {
-    let stamp = chrono::Local::now().format("%Y-%m-%d-%H%M%S");
+    let stamp = jiff::Zoned::now().strftime("%Y-%m-%d-%H%M%S").to_string();
     directory.join(format!("pawchive-settings-{stamp}.json"))
 }
 

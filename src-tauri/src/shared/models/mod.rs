@@ -9,6 +9,7 @@ mod settings;
 mod settings_bundle;
 
 pub use account::*;
+pub(crate) use common::archive_seconds;
 pub use common::{now_ts, strip_html, truncate};
 pub use creator::*;
 pub use download::*;
@@ -45,6 +46,24 @@ mod tests {
         );
         assert_eq!(parse_timestamp(&serde_json::json!(null)), None);
         assert_eq!(parse_timestamp(&serde_json::json!("not a date")), None);
+    }
+
+    #[test]
+    fn timestamps_use_utc_for_naive_dates_and_honor_explicit_offsets() {
+        for (input, expected) in [
+            ("1970-01-01", Some(0)),
+            ("1969-12-31 23:59:59.990", Some(-1)),
+            ("1970-01-01T00:30:00+02:30", Some(-7200)),
+            ("2024-02-29T00:00:00Z", Some(1709164800)),
+            ("2025-02-29", None),
+            ("1970-01-01T00:30:00+30:45", None),
+        ] {
+            assert_eq!(
+                parse_timestamp(&serde_json::json!(input)),
+                expected,
+                "{input}"
+            );
+        }
     }
 
     #[test]

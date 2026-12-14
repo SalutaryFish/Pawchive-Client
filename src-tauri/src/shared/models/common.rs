@@ -14,28 +14,44 @@ pub fn parse_timestamp(value: &Value) -> Option<i64> {
             if let Ok(n) = s.parse::<i64>() {
                 return Some(n);
             }
-            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
-                return Some(dt.timestamp());
-            }
-            for fmt in [
-                "%Y-%m-%dT%H:%M:%S%.f",
-                "%Y-%m-%dT%H:%M:%S",
-                "%Y-%m-%d %H:%M:%S%.f",
-                "%Y-%m-%d",
-            ] {
-                if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(s, fmt) {
-                    return Some(dt.and_utc().timestamp());
-                }
-                if fmt == "%Y-%m-%d" {
-                    if let Ok(date) = chrono::NaiveDate::parse_from_str(s, fmt) {
-                        return Some(date.and_hms_opt(0, 0, 0)?.and_utc().timestamp());
-                    }
-                }
-            }
-            None
+            archive_seconds(s)
         }
         _ => None,
     }
+}
+
+/// Only timestamps with an explicit offset use that offset. The archive's
+/// offset-free dates are UTC, even when the device is in another time zone.
+pub(crate) fn archive_seconds(s: &str) -> Option<i64> {
+    use jiff::{civil::DateTime, tz::Offset, Timestamp};
+    let timestamp = if s.len() == 10 {
+        Offset::UTC
+            .to_timestamp(s.parse::<jiff::civil::Date>().ok()?.at(0, 0, 0, 0))
+            .ok()?
+    } else {
+        if s.as_bytes()
+            .get(10)
+            .is_none_or(|b| !matches!(b, b'T' | b't' | b' '))
+            || s.as_bytes().get(16) != Some(&b':')
+            || s.contains(['[', ']', ','])
+        {
+            return None;
+        }
+        if let Ok(instant) = s.parse::<Timestamp>() {
+            instant
+        } else {
+            // A civil parser may discard a malformed or unsupported offset.
+            if s.as_bytes()[11..]
+                .iter()
+                .any(|b| !b.is_ascii_digit() && !matches!(b, b':' | b'.'))
+            {
+                return None;
+            }
+            Offset::UTC.to_timestamp(s.parse::<DateTime>().ok()?).ok()?
+        }
+    };
+    // as_second truncates negative fractions toward zero.
+    Some(timestamp.as_nanosecond().div_euclid(1_000_000_000) as i64)
 }
 
 pub(crate) fn vec_or_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
@@ -111,5 +127,5 @@ pub fn truncate(value: &str, max: usize) -> String {
 }
 
 pub fn now_ts() -> i64 {
-    chrono::Utc::now().timestamp()
+    jiff::Timestamp::now().as_second()
 }
