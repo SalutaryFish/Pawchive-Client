@@ -198,3 +198,10 @@ installer metadata agree.
 11. On Android, verify the bottom tabs, hardware back, rotation/safe areas and
     downloaded-media playback. Confirm the release APK is signed with the
     production key before publishing.
+
+## Manual release builds
+
+Select a version tag for desktop dispatch. Mobile dispatch accepts an existing
+tag such as `v1.0.9` and resolves its commit once for both builds. The tag must
+match the package version. Mobile uploads stop if the tag moves or the release
+is already published. Publish fixes under a new version.
