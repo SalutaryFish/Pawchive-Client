@@ -306,7 +306,7 @@ export function creatorFilterActive(filter: CreatorFilter): boolean {
     typeof filter.autoComicMode === "boolean" ||
     typeof filter.fetchDriveInfo === "boolean" ||
     filter.keywords.length > 0 ||
-    filter.asmr === true
+    typeof filter.asmr === "boolean"
   );
 }
 

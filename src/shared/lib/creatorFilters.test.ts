@@ -495,4 +495,8 @@ describe("creator filter backups", () => {
     expect(loadCreatorFilter("fanbox", "2").audioOnly).toBe(false);
     expect(loadCreatorFilter("fanbox", "3").audioOnly).toBe(false);
   });
+
+  it("counts a disabled ASMR override as an active filter", () => {
+    expect(creatorFilterActive(creatorFilter({ asmr: false }))).toBe(true);
+  });
 });

@@ -8,6 +8,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Show an active filter when ASMR is explicitly turned off for a creator.
 - Announce notifications and errors to screen readers.
 - Clean up partial files in the original download folder after a settings
   change.
