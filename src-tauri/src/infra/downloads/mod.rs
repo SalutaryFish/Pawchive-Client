@@ -35,6 +35,10 @@ pub(super) enum ResolvedSource {
     Remote(crate::infra::providers::remote::RemoteMedia),
 }
 
+// Serialize destination reservation and queue mutations. Workers never
+// acquire this lock, so cancellation can wait for their final writes.
+static QUEUE_CHANGES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 const RESOLVED_SOURCE_TTL: Duration = Duration::from_secs(60);
 
 /// Drop a queued provider lookup when it may have expired before the worker
@@ -122,6 +126,7 @@ pub async fn enqueue(
         }
         crate::infra::providers::ResolutionKind::None => None,
     };
+    let _change = QUEUE_CHANGES.lock().await;
     let root = state.download_dir();
     let dir = download_target_dir(&root, request.folder.as_deref());
     tokio::fs::create_dir_all(&dir)
@@ -174,6 +179,7 @@ pub async fn enqueue(
 /// Requeue a failed or cancelled download. The record keeps its id so the
 /// Downloads list can update in place instead of showing a duplicate.
 pub async fn retry(state: &AppState, app: &AppHandle, id: &str) -> AppResult<DownloadRecord> {
+    let _change = QUEUE_CHANGES.lock().await;
     let db = Arc::clone(&state.db);
     let record_id = id.to_string();
     let mut record = blocking(move || db.get_download(&record_id))
@@ -187,16 +193,17 @@ pub async fn retry(state: &AppState, app: &AppHandle, id: &str) -> AppResult<Dow
             "only failed or cancelled downloads can be retried".into(),
         ));
     }
+    // A failed/cancelled row can become visible before its worker is done.
+    // Do not reuse its id or path until that worker has fully drained.
+    worker::wait_for_workers(state, Some(id)).await?;
     let url = crate::infra::media::validate_media_url(&state.cfg, &record.url)?;
     let root = state.download_dir();
     let dir = download_folder(&root, Path::new(&record.file_path));
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|e| AppError::Io(format!("could not create download folder: {e}")))?;
-    // A failed attempt may have left a partial file behind. Remove it before
-    // reusing the name, and fall back to a suffixed name if it cannot be
-    // deleted (for example because another process still holds it).
-    remove_if_inside(&root, Path::new(&record.file_path)).await;
+    // The previous worker owns its partial file. A surviving path may now
+    // belong to another download, so reserve a fresh name without unlinking.
     let (file_name, file_path) =
         reserve_unique_path(&dir, &safe_filename(&record.file_name)).await?;
 
@@ -222,7 +229,8 @@ pub async fn retry(state: &AppState, app: &AppHandle, id: &str) -> AppResult<Dow
 }
 
 pub async fn cancel(state: &AppState, id: &str) -> AppResult<()> {
-    cancel_active(state, id).await;
+    let _change = QUEUE_CHANGES.lock().await;
+    cancel_active(state, id).await?;
     let db = Arc::clone(&state.db);
     let record_id = id.to_string();
     if let Some(record) = blocking(move || db.get_download(&record_id)).await? {
@@ -239,7 +247,8 @@ pub async fn cancel(state: &AppState, id: &str) -> AppResult<()> {
 }
 
 pub async fn delete(state: &AppState, id: &str) -> AppResult<()> {
-    cancel_active(state, id).await;
+    let _change = QUEUE_CHANGES.lock().await;
+    cancel_active(state, id).await?;
     let db = Arc::clone(&state.db);
     let record_id = id.to_string();
     if let Some(record) = blocking(move || db.get_download(&record_id)).await? {
@@ -252,6 +261,7 @@ pub async fn delete(state: &AppState, id: &str) -> AppResult<()> {
 }
 
 pub async fn clear_completed(state: &AppState) -> AppResult<u64> {
+    let _change = QUEUE_CHANGES.lock().await;
     // Clearing the download list must not remove media the user already kept
     // offline. Only the database records go away.
     let db = Arc::clone(&state.db);
@@ -260,29 +270,19 @@ pub async fn clear_completed(state: &AppState) -> AppResult<u64> {
 }
 
 pub async fn clear_all(state: &AppState) -> AppResult<u64> {
+    let _change = QUEUE_CHANGES.lock().await;
     // Cancel active transfers first so they cannot recreate files after the
     // cleanup below. Wait briefly for the workers to observe the tokens.
-    let ids: Vec<String> = match state.downloads.lock() {
-        Ok(map) => map
-            .iter()
-            .map(|(id, token)| {
-                token.cancel();
-                id.clone()
-            })
-            .collect(),
-        Err(_) => Vec::new(),
-    };
-    for _ in 0..20 {
-        let active = state
+    {
+        let map = state
             .downloads
             .lock()
-            .map(|map| map.keys().any(|id| ids.contains(id)))
-            .unwrap_or(false);
-        if !active {
-            break;
+            .map_err(|_| AppError::Internal("download queue is unavailable".into()))?;
+        for token in map.values() {
+            token.cancel();
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    worker::wait_for_workers(state, None).await?;
     let db = Arc::clone(&state.db);
     let records = blocking(move || db.clear_all_downloads()).await?;
     // Completed media is the user's offline library and must survive a list
@@ -680,6 +680,17 @@ mod tests {
             .insert_download(&record("partial", &partial_path, "downloading"))
             .unwrap();
 
+        let token = Arc::new(CancellationToken::new());
+        state
+            .downloads
+            .lock()
+            .unwrap()
+            .insert("partial".into(), token.clone());
+        assert!(matches!(clear_all(&state).await, Err(AppError::Timeout)));
+        assert!(token.is_cancelled());
+        assert!(partial_path.exists());
+        assert_eq!(state.db.list_downloads().unwrap().len(), 2);
+        state.downloads.lock().unwrap().remove("partial");
         assert_eq!(clear_all(&state).await.unwrap(), 2);
         assert!(second_path.exists());
         assert!(!partial_path.exists());

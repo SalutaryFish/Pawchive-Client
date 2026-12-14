@@ -45,6 +45,8 @@ pub(super) async fn run(
             Ok(permit) => permit,
             Err(_) => {
                 finish_error(&state, &app, &record, "download queue is closed").await;
+                remove_worker_token(&state, &record.id, &token);
+                super::background::download_finished(&state, &app, super::background::DownloadOutcome::Failed);
                 return;
             }
         },
@@ -64,105 +66,63 @@ pub(super) async fn run(
         _ = tokio::time::sleep(Duration::from_millis(350)) => {}
     }
     let result = download_file(&state, &app, &mut record, &token, resolved).await;
-    let mut succeeded = result.is_ok();
-    let cancelled = matches!(result, Err(AppError::Cancelled));
     let record_id = record.id.clone();
-    match result {
-        Ok(()) => {
-            // The record may have been cancelled, deleted or retried while
-            // this worker was still running (for example during provider
-            // metadata resolution). Only an active record may be marked
-            // completed; otherwise the finished file would resurrect a
-            // cancelled row or be orphaned on disk.
-            let current = {
-                let db = Arc::clone(&state.db);
-                let id = record.id.clone();
-                blocking(move || db.get_download(&id)).await
-            };
-            match current {
-                Ok(Some(current))
-                    if matches!(current.status.as_str(), "queued" | "downloading") =>
-                {
-                    let db = Arc::clone(&state.db);
-                    let id = record.id.clone();
-                    let downloaded = record.downloaded_bytes;
-                    let total = record.total_bytes;
-                    let persisted = blocking(move || {
-                        db.update_download(&id, downloaded, total, "completed", None)
-                    })
-                    .await;
-                    if let Err(error) = persisted {
-                        succeeded = false;
-                        remove_active_file(&state, &record).await;
-                        finish_error(
-                            &state,
-                            &app,
-                            &record,
-                            &format!("could not save the completed download: {error}"),
-                        )
-                        .await;
-                    } else {
-                        let db = Arc::clone(&state.db);
-                        let id = record.id.clone();
-                        if let Ok(Some(updated)) = blocking(move || db.get_download(&id)).await {
-                            record = updated;
-                        }
-                        let _ = app.emit("download://complete", record);
-                    }
+    use super::background::DownloadOutcome;
+    let outcome = match result {
+        Ok(()) if !token.is_cancelled() => {
+            let db = Arc::clone(&state.db);
+            let id = record.id.clone();
+            let downloaded = record.downloaded_bytes;
+            let total = record.total_bytes;
+            match blocking(move || db.update_download(&id, downloaded, total, "completed", None))
+                .await
+            {
+                Ok(()) => {
+                    record.status = "completed".into();
+                    record.updated_at = now_ts();
+                    let _ = app.emit("download://complete", record);
+                    DownloadOutcome::Completed
                 }
-                Ok(Some(_)) => {
-                    succeeded = false;
-                    // Cancelled while this worker ran. Discard the finished
-                    // file so it cannot override the cancelled record.
-                    remove_active_file(&state, &record).await;
-                }
-                Ok(None) => {
-                    succeeded = false;
-                    // Deleted while this worker ran. Do not leave an orphan.
-                    remove_if_inside(&state.download_dir(), Path::new(&record.file_path)).await;
-                }
+                Err(AppError::Cancelled) => DownloadOutcome::Cancelled,
                 Err(error) => {
-                    succeeded = false;
+                    // The bytes are complete. Do not destroy them on a DB error.
                     finish_error(
                         &state,
                         &app,
                         &record,
-                        &format!("could not confirm the completed download: {error}"),
+                        &format!("could not save the completed download: {error}"),
                     )
                     .await;
+                    DownloadOutcome::Failed
                 }
             }
         }
-        Err(AppError::Cancelled) => {
+        Ok(()) | Err(AppError::Cancelled) => {
             remove_active_file(&state, &record).await;
             let db = Arc::clone(&state.db);
             let id = record.id.clone();
             let total = record.total_bytes;
-            let _ = blocking(move || db.update_download(&id, 0, total, "cancelled", None)).await;
-            let db = Arc::clone(&state.db);
-            let id = record.id.clone();
-            if let Ok(Some(updated)) = blocking(move || db.get_download(&id)).await {
-                record = updated;
+            if blocking(move || db.update_download(&id, 0, total, "cancelled", None))
+                .await
+                .is_ok()
+            {
+                record.status = "cancelled".into();
+                record.downloaded_bytes = 0;
+                record.updated_at = now_ts();
+                let _ = app.emit("download://progress", record);
             }
-            let _ = app.emit("download://progress", record);
+            DownloadOutcome::Cancelled
         }
         Err(error) => {
             remove_active_file(&state, &record).await;
             finish_error(&state, &app, &record, &error.to_string()).await;
+            DownloadOutcome::Failed
         }
-    }
+    };
     // Remove the worker only after its final file/DB work. Callers such as
     // `delete` and `clear_all` wait for this map entry, so removing it earlier
     // would let them race the worker's own cleanup.
     remove_worker_token(&state, &record_id, &token);
-    let outcome = if succeeded {
-        super::background::DownloadOutcome::Completed
-    } else if cancelled {
-        // A user cancel is not a failure; do not count it in the failed total.
-        super::background::DownloadOutcome::Cancelled
-    } else {
-        super::background::DownloadOutcome::Failed
-    };
     super::background::download_finished(&state, &app, outcome);
 }
 
@@ -502,34 +462,50 @@ async fn finish_error(state: &AppState, app: &AppHandle, record: &DownloadRecord
         let id = record.id.clone();
         let total = record.total_bytes;
         let message = message.to_string();
-        let _ =
-            blocking(move || db.update_download(&id, 0, total, "failed", Some(message.as_str())))
-                .await;
+        if blocking(move || db.update_download(&id, 0, total, "failed", Some(message.as_str())))
+            .await
+            .is_err()
+        {
+            return;
+        }
     }
-    let db = Arc::clone(&state.db);
-    let id = record.id.clone();
-    if let Ok(Some(updated)) = blocking(move || db.get_download(&id)).await {
-        let _ = app.emit("download://error", updated);
-    }
+    let mut failed = record.clone();
+    failed.status = "failed".into();
+    failed.error = Some(message.to_owned());
+    failed.downloaded_bytes = 0;
+    failed.updated_at = now_ts();
+    let _ = app.emit("download://error", failed);
 }
 
 /// Signal a running download to stop and give it a moment to release its file
 /// handle before callers delete or replace the destination.
-pub(super) async fn cancel_active(state: &AppState, id: &str) {
+pub(super) async fn cancel_active(state: &AppState, id: &str) -> AppResult<()> {
     if let Ok(map) = state.downloads.lock() {
         if let Some(token) = map.get(id) {
             token.cancel();
         }
     }
-    for _ in 0..40 {
-        let active = state
-            .downloads
-            .lock()
-            .map(|map| map.contains_key(id))
-            .unwrap_or(false);
-        if !active {
-            break;
+    wait_for_workers(state, Some(id)).await
+}
+
+/// A timeout is retryable. Proceeding anyway can let the old worker write
+/// to the next attempt or unlink a file whose name has just been reused.
+pub(super) async fn wait_for_workers(state: &AppState, id: Option<&str>) -> AppResult<()> {
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let active = {
+                let map = state
+                    .downloads
+                    .lock()
+                    .map_err(|_| AppError::Internal("download queue is unavailable".into()))?;
+                id.map_or_else(|| !map.is_empty(), |id| map.contains_key(id))
+            };
+            if !active {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await
+    .map_err(|_| AppError::Timeout)?
 }

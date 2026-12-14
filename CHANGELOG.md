@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Wait for active downloads to finish cleanup before retrying, clearing or
+  reusing a destination.
 - Show a retryable error when the update page cannot open.
 - Select exactly 30 or 90 local calendar days in creator download presets.
 - Time out stalled update checks after 30 seconds so a new check can start.

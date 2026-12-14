@@ -58,11 +58,15 @@ impl Db {
         error: Option<&str>,
     ) -> AppResult<()> {
         self.with_conn(|conn| {
-            conn.execute(
+            let changed = conn.execute(
                 "UPDATE downloads SET downloaded_bytes = ?2, total_bytes = ?3,
-                    status = ?4, error = ?5, updated_at = ?6 WHERE id = ?1",
+                    status = ?4, error = ?5, updated_at = ?6
+                 WHERE id = ?1 AND status IN ('queued', 'downloading')",
                 params![id, downloaded_bytes, total_bytes, status, error, now_ts()],
             )?;
+            if changed != 1 {
+                return Err(crate::shared::error::AppError::Cancelled);
+            }
             Ok(())
         })
     }
@@ -71,10 +75,11 @@ impl Db {
     /// metadata so the UI can retry it without creating a duplicate record.
     pub fn reset_download(&self, record: &DownloadRecord) -> AppResult<()> {
         self.with_conn(|conn| {
-            conn.execute(
+            let changed = conn.execute(
                 "UPDATE downloads SET url = ?2, file_path = ?3, file_name = ?4,
                     thumbnail_url = ?5, total_bytes = NULL, downloaded_bytes = 0,
-                    status = 'queued', error = NULL, updated_at = ?6 WHERE id = ?1",
+                    status = 'queued', error = NULL, updated_at = ?6
+                 WHERE id = ?1 AND status IN ('failed', 'cancelled')",
                 params![
                     record.id,
                     record.url,
@@ -84,6 +89,9 @@ impl Db {
                     now_ts()
                 ],
             )?;
+            if changed != 1 {
+                return Err(crate::shared::error::AppError::Cancelled);
+            }
             Ok(())
         })
     }

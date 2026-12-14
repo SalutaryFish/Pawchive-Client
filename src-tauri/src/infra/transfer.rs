@@ -57,11 +57,12 @@ impl TransferProgress<'_> {
                 let id = record.id.clone();
                 let total = total.map(|value| value as i64);
                 let downloaded = downloaded as i64;
-                let _ = blocking(move || {
-                    db.update_download(&id, downloaded, total, "downloading", None)
-                })
-                .await;
-                let _ = app.emit("download://progress", record.clone());
+                if blocking(move || db.update_download(&id, downloaded, total, "downloading", None))
+                    .await
+                    .is_ok()
+                {
+                    let _ = app.emit("download://progress", record.clone());
+                }
             }
             Self::Cache {
                 app,

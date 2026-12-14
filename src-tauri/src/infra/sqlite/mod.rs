@@ -756,6 +756,15 @@ mod tests {
         db.insert_download(&record).unwrap();
         db.update_download("dl-1", 100, Some(100), "completed", None)
             .unwrap();
+        // Late progress, failure or another retry must not overwrite a completed attempt.
+        assert!(db
+            .update_download("dl-1", 4, Some(100), "downloading", None)
+            .is_err());
+        assert!(db.reset_download(&record).is_err());
+        assert_eq!(
+            db.get_download("dl-1").unwrap().unwrap().status,
+            "completed"
+        );
         assert_eq!(db.list_downloads().unwrap()[0].downloaded_bytes, 100);
         assert!(db.download_urls().unwrap().contains(&record.url));
         db.set_download_path("dl-1", "/tmp/moved/clip.mp4").unwrap();
@@ -772,6 +781,10 @@ mod tests {
             .is_empty());
         let cleared = db.clear_completed_downloads().unwrap();
         assert_eq!(cleared.len(), 1);
+        assert!(db
+            .update_download("dl-1", 100, Some(100), "completed", None)
+            .is_err());
+        assert!(db.reset_download(&record).is_err());
         assert!(db.list_downloads().unwrap().is_empty());
     }
 
