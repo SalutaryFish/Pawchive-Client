@@ -140,6 +140,8 @@ remounts, the fixed search route key and scroll restoration.
 
 ## Browser storage
 
+- `pawchive-offline-grouping` remembers the last Offline Library grouping on this device (`post`, `creator` or `none`).
+
 - `pawchive-favorite-update:<service>:<id>` stores an archive update timestamp
   for a favorite. A newer timestamp prompts a visible card to check the
   newest page. A newer post earns the New posts badge. Opening the posts tab

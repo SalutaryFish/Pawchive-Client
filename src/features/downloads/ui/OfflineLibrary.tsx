@@ -12,12 +12,22 @@ import { DownloadFilters } from "./DownloadFilters";
 
 type Grouping = "post" | "creator" | "none";
 const PAGE = 30;
+const GROUPING_KEY = "pawchive-offline-grouping";
+
+function savedGrouping(): Grouping {
+  try {
+    const value = localStorage.getItem(GROUPING_KEY);
+    return value === "creator" || value === "none" ? value : "post";
+  } catch {
+    return "post";
+  }
+}
 
 export function OfflineLibrary({ onClose }: { onClose: () => void }) {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [count, setCount] = useState(PAGE);
-  const [grouping, setGrouping] = useState<Grouping>("post");
+  const [grouping, setGrouping] = useState<Grouping>(savedGrouping);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [sort, setSort] = useState<DownloadSort>("newest");
   function resetList() {
@@ -66,7 +76,16 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
       <select
         aria-label="Group by" value={grouping}
         className="h-9 rounded-lg border border-line bg-base px-2.5 text-xs text-ink outline-none focus:border-accent/70"
-        onChange={event => { setGrouping(event.target.value as Grouping); resetList(); }}
+        onChange={event => {
+          const next = event.target.value as Grouping;
+          setGrouping(next);
+          resetList();
+          try {
+            localStorage.setItem(GROUPING_KEY, next);
+          } catch {
+            // Keep the selection usable even if the webview denies storage.
+          }
+        }}
       >
         <option value="post">Group by post</option>
         <option value="creator">Group by creator</option>

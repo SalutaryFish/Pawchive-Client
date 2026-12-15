@@ -147,6 +147,24 @@ describe("downloads page", () => {
     expect(screen.queryByText("Failed file")).toBeNull();
   });
 
+  it("remembers each offline grouping across remounts and ignores invalid values", async () => {
+    localStorage.setItem("pawchive-offline-grouping", "invalid");
+    let view = wrapper(<DownloadsPage />);
+    const open = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Offline library" }));
+      return screen.getByLabelText("Group by");
+    };
+    let select = await open();
+    expect(select).toHaveValue("post");
+    for (const value of ["creator", "none", "post"]) {
+      fireEvent.change(select, { target: { value } });
+      view.unmount();
+      view = wrapper(<DownloadsPage />);
+      select = await open();
+      expect(select).toHaveValue(value);
+    }
+  });
+
   it("groups offline files by service and creator, or filters and sorts a flat list", async () => {
     vi.mocked(api.listDownloads).mockResolvedValue([
       record({ id: "1", title: "Clip", status: "completed", createdAt: 3 }),
