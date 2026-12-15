@@ -270,6 +270,7 @@ export interface AppSettings {
   transcodeMedia: boolean;
   loadAheadPages: number;
   showCreatorUpdated: boolean;
+  showOfflineLibrary: boolean;
   hideFileTags: boolean;
   hideSourceTags: boolean;
   hidePostPlayButton: boolean;

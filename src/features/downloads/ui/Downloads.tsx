@@ -54,6 +54,7 @@ export function DownloadsPage() {
   const blockedCreators = useAppStore(
     (state) => state.settings.blockedCreators ?? [],
   );
+  const showOfflineLibrary = useAppStore(state => state.settings.showOfflineLibrary);
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [creatorDownloadOpen, setCreatorDownloadOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
@@ -258,7 +259,6 @@ export function DownloadsPage() {
     <div className="mx-auto max-w-5xl pb-10">
       <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setOffline(true)}>Offline library</Button>
           <Button
             variant="secondary"
             size="sm"
@@ -266,6 +266,7 @@ export function DownloadsPage() {
           >
             <Users className="h-3.5 w-3.5" /> Choose creator
           </Button>
+          {showOfflineLibrary && <Button size="sm" variant="secondary" onClick={() => setOffline(true)}>Offline library</Button>}
           <Button
             variant="secondary"
             size="sm"

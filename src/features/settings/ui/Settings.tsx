@@ -818,6 +818,10 @@ export function SettingsPage() {
 
         <SettingsSection icon={FolderOpen} title="Downloads">
           <div className="space-y-2">
+            <Toggle compact checked={settings.showOfflineLibrary}
+              onChange={checked => void saveSettings({ showOfflineLibrary: checked })}
+              label="Show Offline Library button"
+              description="Add a shortcut beside Choose creator on the Downloads page." />
             <label className="flex items-center justify-between gap-3 py-1.5 text-xs font-medium text-ink">
               Simultaneous downloads
               <select

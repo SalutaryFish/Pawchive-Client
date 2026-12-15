@@ -10,6 +10,42 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
+const MAX_TRANSCODE_SOURCE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+
+async fn send_transcode_request(
+    client: &reqwest::Client,
+    url: &str,
+    headers: &[(String, String)],
+    token: Option<&CancellationToken>,
+) -> AppResult<reqwest::Response> {
+    let mut request = client
+        .get(url)
+        .header(reqwest::header::REFERER, "https://pawchive.pw/")
+        .header(reqwest::header::RANGE, "bytes=0-");
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    let request = tokio::time::timeout(Duration::from_secs(120), request.send());
+    if let Some(token) = token {
+        tokio::select! {
+            _ = token.cancelled() => Err(AppError::Cancelled),
+            response = request => match response {
+                Ok(response) => response.map_err(|error| {
+                    AppError::Network(crate::shared::security::network_error_message(&error))
+                }),
+                Err(_) => Err(AppError::Timeout),
+            },
+        }
+    } else {
+        match request.await {
+            Ok(response) => response.map_err(|error| {
+                AppError::Network(crate::shared::security::network_error_message(&error))
+            }),
+            Err(_) => Err(AppError::Timeout),
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscodeProgress {
@@ -457,8 +493,9 @@ pub async fn transcode_media(
         .media_cache_size_mb
         .saturating_mul(1024 * 1024)
         .max(64 * 1024 * 1024);
-    // The intermediate source is usually larger than the transcoded result.
-    let source_max_bytes = max_bytes.saturating_mul(4).max(1024 * 1024 * 1024);
+    // Source staging has its own safety ceiling. The media cache setting limits
+    // the finished output and must not reject large but playable input files.
+    let source_max_bytes = MAX_TRANSCODE_SOURCE_BYTES;
     let source_path = cache_dir.join(format!(".transcode-source-{}.bin", uuid::Uuid::new_v4()));
     // A killed ffmpeg must never leave a file that the next request mistakes
     // for a finished transcode. Encode to a temp path and rename on success.
@@ -526,32 +563,39 @@ pub async fn transcode_media(
                     "media source exceeds the transcode limit".into(),
                 ));
             }
-            let mut request = state
-                .http
-                .get(fetch_url)
-                .header(reqwest::header::REFERER, "https://pawchive.pw/")
-                .header(reqwest::header::RANGE, "bytes=0-");
-            for (name, value) in extra_headers {
-                request = request.header(name, value);
-            }
-            let request = tokio::time::timeout(Duration::from_secs(120), request.send());
-            let response = if let Some(token) = token {
-                tokio::select! {
-                    _ = token.cancelled() => return Err(AppError::Cancelled),
-                    response = request => match response {
-                        Ok(response) => response.map_err(|error| {
-                            AppError::Network(crate::shared::security::network_error_message(&error))
-                        })?,
-                        Err(_) => return Err(AppError::Timeout),
-                    },
+            let response =
+                send_transcode_request(&state.http, &fetch_url, &extra_headers, token).await?;
+            let response = if crate::infra::providers::provider_for_url(raw_url)
+                == crate::infra::providers::MediaProvider::GoogleDrive
+                && crate::infra::media::is_html_content_type(response.headers())
+            {
+                let cookies = response
+                    .headers()
+                    .get_all(reqwest::header::SET_COOKIE)
+                    .iter()
+                    .filter_map(|value| value.to_str().ok())
+                    .filter_map(|value| value.split(';').next())
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                let response_url = response.url().to_string();
+                let html = response.text().await.map_err(|error| {
+                    AppError::Network(crate::shared::security::network_error_message(&error))
+                })?;
+                let Some(confirmed_url) =
+                    crate::infra::providers::remote::google_drive_confirmation_url(
+                        &html,
+                        &response_url,
+                    )?
+                else {
+                    return Err(AppError::Unavailable("media source returned HTML".into()));
+                };
+                let mut retry_headers = extra_headers;
+                if !cookies.is_empty() {
+                    retry_headers.push((reqwest::header::COOKIE.to_string(), cookies));
                 }
+                send_transcode_request(&state.http, &confirmed_url, &retry_headers, token).await?
             } else {
-                match request.await {
-                    Ok(response) => response.map_err(|error| {
-                        AppError::Network(crate::shared::security::network_error_message(&error))
-                    })?,
-                    Err(_) => return Err(AppError::Timeout),
-                }
+                response
             };
             if !response.status().is_success() {
                 return Err(AppError::Unavailable(format!(
@@ -570,7 +614,9 @@ pub async fn transcode_media(
             }
             let file = tokio::fs::File::create(&source_path)
                 .await
-                .map_err(|error| AppError::Io(format!("could not create transcode source: {error}")))?;
+                .map_err(|error| {
+                    AppError::Io(format!("could not create transcode source: {error}"))
+                })?;
             let mut file = BufWriter::with_capacity(1024 * 1024, file);
             {
                 let mut progress = crate::infra::transfer::TransferProgress::Transcode {
@@ -598,9 +644,9 @@ pub async fn transcode_media(
                     }
                 }
             }
-            file.flush()
-                .await
-                .map_err(|error| AppError::Io(format!("could not flush transcode source: {error}")))?;
+            file.flush().await.map_err(|error| {
+                AppError::Io(format!("could not flush transcode source: {error}"))
+            })?;
             drop(file);
         }
         emit(app, &request_id, "transcode", Some(0.0), None, None);
@@ -621,10 +667,7 @@ pub async fn transcode_media(
             .as_ref()
             .map(|probe| media_plan(probe, apple))
             .unwrap_or(MediaPlan::Transcode);
-        let hevc = probe
-            .as_ref()
-            .and_then(|probe| probe.video.as_deref())
-            == Some("hevc");
+        let hevc = probe.as_ref().and_then(|probe| probe.video.as_deref()) == Some("hevc");
         let hardware = ffmpeg_h264_encoder(&ffmpeg, token).await?;
         let attempts: Vec<MediaPlan> = match plan {
             MediaPlan::Copy => vec![MediaPlan::Copy, MediaPlan::Transcode],
@@ -705,12 +748,7 @@ pub async fn transcode_media(
         }
         let published = state.media_server.url_for(&output);
         drop(guard);
-        crate::infra::media_cache::prune_cache(
-            &cache_dir,
-            max_bytes,
-            &state.media_server,
-        )
-        .await;
+        crate::infra::media_cache::prune_cache(&cache_dir, max_bytes, &state.media_server).await;
         Ok(published)
     }
     .await;

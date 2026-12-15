@@ -33,6 +33,7 @@ export function attachmentFromPlaylistItem(
 export function attachmentFromDownload(
   record: DownloadRecord,
   displayUrl: string | null,
+  offline = false,
 ): Attachment {
   const source = displayUrl ?? record.url;
   return {
@@ -44,6 +45,7 @@ export function attachmentFromDownload(
     provider: providerForUrl(source),
     ext: record.fileName.split(".").pop() ?? "",
     previewOnly: false,
+    ...(offline ? { localPath: record.filePath } : {}),
   };
 }
 

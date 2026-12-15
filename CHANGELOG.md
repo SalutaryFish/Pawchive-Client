@@ -22,6 +22,9 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Stream large Google Drive files in bounded ranges so the provider's quota
+  page no longer replaces the media and drops playback into an impossible
+  transcode.
 - Load profiles, linked creators and posts with numeric archive identifiers.
 - Keep cancelled downloads out of Retry failed.
 

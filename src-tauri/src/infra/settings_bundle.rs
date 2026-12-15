@@ -58,18 +58,24 @@ pub(crate) fn parse(contents: &str) -> AppResult<SettingsBundle> {
             )));
         }
     }
-    // Version 1 predates the skip setting. Fill only this field, so that
-    // missing original fields are still rejected by the shape check.
-    if value.get("version").and_then(serde_json::Value::as_u64) == Some(1) {
+    // Older bundles predate newer settings. Add only migrated defaults, then
+    // require all other fields in the shape check.
+    let version = value.get("version").and_then(serde_json::Value::as_u64);
+    if matches!(version, Some(1 | 2)) {
         if let Some(settings) = value
             .get_mut("settings")
             .and_then(serde_json::Value::as_object_mut)
         {
+            if version == Some(1) {
+                settings
+                    .entry("skipSeconds")
+                    .or_insert_with(|| AppSettings::default().skip_seconds.into());
+            }
             settings
-                .entry("skipSeconds")
-                .or_insert_with(|| AppSettings::default().skip_seconds.into());
+                .entry("showOfflineLibrary")
+                .or_insert_with(|| AppSettings::default().show_offline_library.into());
         }
-        value["version"] = 2.into();
+        value["version"] = 3.into();
     }
     validate_settings_shape(&value)?;
     let bundle = serde_json::from_value::<SettingsBundle>(value).map_err(|error| {
@@ -213,9 +219,15 @@ mod tests {
         assert!(parse(&backup.to_string()).is_err());
         backup["version"] = 1.into();
         let migrated = parse(&backup.to_string()).unwrap();
-        assert_eq!(migrated.version, 2);
+        assert_eq!(migrated.version, 3);
         assert_eq!(migrated.settings.skip_seconds, 10);
+        backup["settings"]["skipSeconds"] = 10.into();
         backup["version"] = 2.into();
+        backup["settings"]["showOfflineLibrary"] = true.into();
+        let migrated = parse(&backup.to_string()).unwrap();
+        assert_eq!(migrated.version, 3);
+        assert!(migrated.settings.show_offline_library);
+        backup["version"] = 3.into();
         backup["settings"]["skipSeconds"] = 30.into();
         assert_eq!(
             parse(&backup.to_string()).unwrap().settings.skip_seconds,

@@ -5,6 +5,8 @@ import { api } from "../../../shared/api";
 import { isCreatorBlocked } from "../../../shared/lib/blockedCreators";
 import { queryKeys } from "../../../shared/query/keys";
 import { Button } from "../../../shared/ui";
+import { ImageViewer } from "../../media/ui/ImageViewer";
+import { attachmentFromDownload } from "../../media/model/attachments";
 import type { DownloadRecord } from "../../../shared/types";
 import { DownloadRow } from "./DownloadRow";
 import { compareDownloads, matchesMedia, type DownloadSort, type MediaFilter } from "../model/downloadFilters";
@@ -30,6 +32,7 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
   const [grouping, setGrouping] = useState<Grouping>(savedGrouping);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [sort, setSort] = useState<DownloadSort>("newest");
+  const [viewer, setViewer] = useState<{ files: DownloadRecord[]; index: number } | null>(null);
   function resetList() {
     setOpen(null);
     setCount(PAGE);
@@ -100,7 +103,12 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
       downloads.isLoading ? "Reading downloads…" : !entries.length ? "No downloaded files match." : null}
     {entries.slice(0, count).map(([key, files]) => {
       const first = files[0];
-      if (grouping === "none") return <DownloadRow key={key} record={first} offline />;
+      const imageFiles = files.filter(file => file.mediaKind === "image");
+      const openImage = (record: DownloadRecord) => setViewer({
+        files: imageFiles,
+        index: imageFiles.findIndex(file => file.id === record.id),
+      });
+      if (grouping === "none") return <DownloadRow key={key} record={first} offline onOpenImage={openImage} />;
       const name = first.creatorName || first.creatorId || "Unknown creator";
       return (
         <details key={key} className="rounded-xl2 border border-line bg-card p-3" open={open === key}>
@@ -113,15 +121,18 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
               {grouping === "post" && name + " · "}{first.service} · {files.length} {files.length === 1 ? "file" : "files"}
             </span>
           </summary>
-          {open === key && <OfflineGroup files={files} />}
+          {open === key && <OfflineGroup files={files} onOpenImage={openImage} />}
         </details>
       );
     })}
     {count < entries.length && <Button onClick={() => setCount(count + PAGE)}>Show more</Button>}
+    {viewer && <ImageViewer images={viewer.files.map(file => attachmentFromDownload(file, null, true))}
+      index={viewer.index} onIndexChange={index => setViewer(current => current ? { ...current, index } : null)}
+      onClose={() => setViewer(null)} />}
   </section>;
 }
 
-function OfflineGroup({ files }: { files: DownloadRecord[] }) {
+function OfflineGroup({ files, onOpenImage }: { files: DownloadRecord[]; onOpenImage: (file: DownloadRecord) => void }) {
   const [count, setCount] = useState(PAGE);
   const first = files[0];
   const creator = useQuery({
@@ -132,7 +143,7 @@ function OfflineGroup({ files }: { files: DownloadRecord[] }) {
   return <div className="mt-3 space-y-2">
     {creator.data && <p className="text-xs text-muted">{creator.data.name} · {creator.data.public_id ?? creator.data.id}
       {creator.data.favorited != null && " · " + creator.data.favorited + " favorites"}</p>}
-    {files.slice(0, count).map(record => <DownloadRow key={record.id} record={record} offline />)}
+    {files.slice(0, count).map(record => <DownloadRow key={record.id} record={record} offline onOpenImage={onOpenImage} />)}
     {count < files.length && <Button size="sm" onClick={() => setCount(count + PAGE)}>Show more files</Button>}
   </div>;
 }

@@ -23,6 +23,12 @@ use tokio::net::{TcpListener, TcpStream};
 /// with EMFILE, which would break local playback.
 const REQUEST_HEADER_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Providers such as Google Drive answer one request that spans the entire
+/// file with an HTML quota page, while bounded ranges still return the media.
+/// Remote bodies are therefore fetched in bounded upstream ranges even when the
+/// webview asks for everything at once.
+const REMOTE_CHUNK_BYTES: u64 = 16 * 1024 * 1024;
+
 /// An external provider stream proxied through the loopback server. Proxying
 /// gives the webview a stable HTTPS-free localhost URL with Range support even
 /// when the provider requires cookies, a specific user agent or redirects.
@@ -614,11 +620,37 @@ async fn serve_proton(
         }
 
         let mut offset = start;
+        let mut prefetched = None;
         while offset <= end && block_index < block_sizes.len() {
             let block_end = block_start.saturating_add(block_sizes[block_index]);
             let requested = block_end.saturating_sub(block_start);
-            match stream.read_at(block_start, requested).await {
-                Ok(chunk) if chunk.len() as u64 == requested => {
+            let next_start = block_end;
+            let next_length = block_sizes
+                .get(block_index + 1)
+                .copied()
+                .unwrap_or_default();
+            let read = if let Some((prefetched_start, _, task)) = prefetched.take() {
+                debug_assert_eq!(prefetched_start, block_start);
+                task
+            } else {
+                let current_stream = stream.clone();
+                let read_start = block_start;
+                tokio::spawn(async move { current_stream.read_at(read_start, requested).await })
+            };
+            // Keep one complete following Proton block in flight while this
+            // block is fetched and sent to the player.
+            prefetched = if next_length > 0 && next_start <= end {
+                let next_stream = stream.clone();
+                Some((
+                    next_start,
+                    next_length,
+                    tokio::spawn(async move { next_stream.read_at(next_start, next_length).await }),
+                ))
+            } else {
+                None
+            };
+            match read.await {
+                Ok(Ok(chunk)) if chunk.len() as u64 == requested => {
                     let from = (offset - block_start) as usize;
                     let to = ((end.saturating_add(1).saturating_sub(block_start)) as usize)
                         .min(chunk.len());
@@ -629,12 +661,25 @@ async fn serve_proton(
                         offset = block_end;
                     }
                 }
-                Ok(_) => {
+                Ok(Ok(_)) => {
+                    if let Some((_, _, next)) = prefetched.take() {
+                        next.abort();
+                    }
                     tracing::warn!("Proton Drive returned a short block");
                     break;
                 }
-                Err(error) => {
+                Ok(Err(error)) => {
+                    if let Some((_, _, next)) = prefetched.take() {
+                        next.abort();
+                    }
                     tracing::warn!(%error, "Proton Drive media stream ended early");
+                    break;
+                }
+                Err(error) => {
+                    if let Some((_, _, next)) = prefetched.take() {
+                        next.abort();
+                    }
+                    tracing::warn!(%error, "Proton Drive block task failed");
                     break;
                 }
             }
@@ -643,6 +688,77 @@ async fn serve_proton(
         }
     }
     Ok(())
+}
+
+enum RemoteOpenError {
+    Unavailable,
+    Timeout,
+}
+
+/// Open one bounded upstream range.
+///
+/// Providers such as Google Drive answer a request that spans the entire file
+/// with an HTML quota page while bounded ranges still return the media, so
+/// every upstream request stays smaller than the whole file.
+async fn open_remote_range(
+    source: &RemoteSource,
+    start: u64,
+    end: u64,
+) -> Result<reqwest::Response, RemoteOpenError> {
+    let mut upstream = source
+        .client
+        .get(&source.url)
+        .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
+        .header(reqwest::header::ACCEPT_ENCODING, "identity");
+    for (name, value) in &source.headers {
+        upstream = upstream.header(name, value);
+    }
+    match tokio::time::timeout(Duration::from_secs(30), upstream.send()).await {
+        Ok(Ok(response)) => Ok(response),
+        Ok(Err(error)) => {
+            // Raw reqwest errors embed the full request URL, which can carry
+            // an expiring provider signature. Log the sanitized form only.
+            tracing::warn!(
+                error = %crate::shared::security::network_error_message(&error),
+                "remote media request failed"
+            );
+            Err(RemoteOpenError::Unavailable)
+        }
+        Err(_) => Err(RemoteOpenError::Timeout),
+    }
+}
+
+/// Validate a partial upstream response against the requested range and return
+/// where its body starts. A provider that answers with a different window would
+/// otherwise hand corrupt bytes to the media decoder.
+fn upstream_range_start(
+    response: &reqwest::Response,
+    length: u64,
+    start: u64,
+    end: u64,
+) -> Option<u64> {
+    let Some((upstream_start, upstream_end, upstream_total)) = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(parse_content_range)
+    else {
+        tracing::warn!("remote media provider returned an invalid range");
+        return None;
+    };
+    if upstream_total != length || upstream_start > start || upstream_end < end {
+        tracing::warn!(
+            upstream_start,
+            upstream_end,
+            upstream_total,
+            requested_start = start,
+            requested_end = end,
+            expected_length = length,
+            "remote media provider returned a mismatched range"
+        );
+        return None;
+    }
+    Some(upstream_start)
 }
 
 async fn serve_remote(
@@ -679,36 +795,34 @@ async fn serve_remote(
         )
         .await;
     }
-
-    let mut upstream = source
-        .client
-        .get(&source.url)
-        .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
-        .header(reqwest::header::ACCEPT_ENCODING, "identity");
-    for (name, value) in &source.headers {
-        upstream = upstream.header(name, value);
+    if body_length == 0 {
+        return write_media_headers(
+            &mut socket,
+            prepared.status,
+            &source.content_type,
+            body_length,
+            etag,
+            prepared.range,
+        )
+        .await;
     }
-    let response = match tokio::time::timeout(Duration::from_secs(30), upstream.send()).await {
-        Ok(Ok(response)) => response,
-        Ok(Err(error)) => {
-            // Raw reqwest errors embed the full request URL, which can carry
-            // an expiring provider signature. Log the sanitized form only.
-            tracing::warn!(
-                error = %crate::shared::security::network_error_message(&error),
-                "remote media request failed"
-            );
-            return respond_status(
-                &mut socket,
-                "502 Bad Gateway",
-                "media provider is unavailable",
-            )
-            .await;
-        }
-        Err(_) => {
+
+    let upstream_end = |cursor: u64| end.min(cursor.saturating_add(REMOTE_CHUNK_BYTES - 1));
+    let response = match open_remote_range(&source, start, upstream_end(start)).await {
+        Ok(response) => response,
+        Err(RemoteOpenError::Timeout) => {
             return respond_status(
                 &mut socket,
                 "504 Gateway Timeout",
                 "media provider timed out",
+            )
+            .await
+        }
+        Err(RemoteOpenError::Unavailable) => {
+            return respond_status(
+                &mut socket,
+                "502 Bad Gateway",
+                "media provider is unavailable",
             )
             .await
         }
@@ -753,56 +867,31 @@ async fn serve_remote(
         .await;
     }
 
-    // Validate the upstream range before claiming to the webview that it
-    // matches the requested bytes. A provider that ignores the Range header
-    // or returns a different window must be aligned or rejected; otherwise
-    // the media decoder receives corrupt data mid-stream.
-    let (upstream_start, _upstream_end) = if upstream_status == reqwest::StatusCode::PARTIAL_CONTENT
-    {
-        let Some((upstream_start, upstream_end, upstream_total)) = response
-            .headers()
-            .get(reqwest::header::CONTENT_RANGE)
-            .and_then(|value| value.to_str().ok())
-            .and_then(parse_content_range)
-        else {
-            return respond_status(
-                &mut socket,
-                "502 Bad Gateway",
-                "media provider returned an invalid range",
-            )
-            .await;
-        };
-        if upstream_total != length || upstream_start > start || upstream_end < end {
-            tracing::warn!(
-                upstream_start,
-                upstream_end,
-                upstream_total,
-                requested_start = start,
-                requested_end = end,
-                expected_length = length,
-                "remote media provider returned a mismatched range"
-            );
-            return respond_status(
-                &mut socket,
-                "502 Bad Gateway",
-                "media provider returned a mismatched range",
-            )
-            .await;
-        }
-        (upstream_start, upstream_end)
-    } else {
-        (0, length.saturating_sub(1))
-    };
-    if upstream_status == reqwest::StatusCode::OK {
-        if let Some(upstream_length) = response.content_length() {
-            if upstream_length < start.saturating_add(body_length) {
+    // A partial response is streamed as a chain of bounded ranges. Providers
+    // that ignore Range answer 200 with the whole file; they keep the single
+    // response path and are aligned by skipping to the requested offset.
+    let chunked = upstream_status == reqwest::StatusCode::PARTIAL_CONTENT;
+    let mut upstream_start = 0;
+    if chunked {
+        match upstream_range_start(&response, length, start, upstream_end(start)) {
+            Some(bounds_start) => upstream_start = bounds_start,
+            None => {
                 return respond_status(
                     &mut socket,
                     "502 Bad Gateway",
-                    "media provider returned a truncated file",
+                    "media provider returned a mismatched range",
                 )
-                .await;
+                .await
             }
+        }
+    } else if let Some(upstream_length) = response.content_length() {
+        if upstream_length < start.saturating_add(body_length) {
+            return respond_status(
+                &mut socket,
+                "502 Bad Gateway",
+                "media provider returned a truncated file",
+            )
+            .await;
         }
     }
 
@@ -816,19 +905,88 @@ async fn serve_remote(
     )
     .await?;
 
-    // Some providers ignore Range and answer 200 with the whole file. Skip to
-    // the requested offset so seeking still works. A 206 that starts before
-    // the requested offset is aligned the same way.
-    let skip = start.saturating_sub(upstream_start);
-    stream_remote_body(socket, response, skip, body_length).await
+    if !chunked {
+        return stream_remote_body(&mut socket, response, start, body_length)
+            .await
+            .map(|_| ());
+    }
+
+    let mut cursor = start;
+    let mut remaining = body_length;
+    let mut current = Some(response);
+    while remaining > 0 {
+        let take = remaining.min(REMOTE_CHUNK_BYTES);
+        let Some(response) = current.take() else {
+            break;
+        };
+        // Start the next request while this range is still being delivered to
+        // the webview. Waiting until the current range drains adds one full
+        // provider round trip to every 16 MiB boundary.
+        let next_request = if remaining > take {
+            let next_start = cursor.saturating_add(take);
+            let next_end = upstream_end(next_start);
+            let next_source = source.clone();
+            Some(tokio::spawn(async move {
+                open_remote_range(&next_source, next_start, next_end).await
+            }))
+        } else {
+            None
+        };
+        let written = stream_remote_body(
+            &mut socket,
+            response,
+            cursor.saturating_sub(upstream_start),
+            take,
+        )
+        .await?;
+        cursor = cursor.saturating_add(written);
+        remaining = remaining.saturating_sub(written);
+        // The response has already been committed, so an upstream body that
+        // ends early leaves the client with a truncated stream that it retries.
+        if written < take || remaining == 0 {
+            break;
+        }
+        match next_request.expect("a following range was scheduled").await {
+            Err(error) => {
+                tracing::warn!(%error, "remote media range task failed");
+                break;
+            }
+            Ok(Err(RemoteOpenError::Timeout)) => {
+                tracing::warn!("remote media stream timed out while prefetching a range");
+                break;
+            }
+            Ok(Err(RemoteOpenError::Unavailable)) => {
+                tracing::warn!("remote media range could not be prefetched");
+                break;
+            }
+            Ok(Ok(next)) => {
+                if next.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+                    tracing::warn!(
+                        status = next.status().as_u16(),
+                        "remote media provider stopped answering bounded ranges"
+                    );
+                    break;
+                }
+                match upstream_range_start(&next, length, cursor, upstream_end(cursor)) {
+                    Some(next_start) => {
+                        upstream_start = next_start;
+                        current = Some(next);
+                    }
+                    None => break,
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn stream_remote_body(
-    mut socket: TcpStream,
+    socket: &mut TcpStream,
     mut response: reqwest::Response,
     mut skip: u64,
     mut remaining: u64,
-) -> std::io::Result<()> {
+) -> std::io::Result<u64> {
+    let requested = remaining;
     while remaining > 0 {
         let chunk = match tokio::time::timeout(Duration::from_secs(60), response.chunk()).await {
             Ok(Ok(Some(chunk))) => chunk,
@@ -865,7 +1023,7 @@ async fn stream_remote_body(
             break;
         }
     }
-    Ok(())
+    Ok(requested - remaining)
 }
 
 fn safe_header_value<'a>(value: &'a str, fallback: &'a str) -> &'a str {
@@ -1206,6 +1364,80 @@ mod tests {
             "video/mp4"
         );
         assert_eq!(response.bytes().await.unwrap().as_ref(), b"2345");
+    }
+
+    /// Google Drive answers a request for the whole file with its "quota
+    /// exceeded" HTML page while bounded ranges still return the media. A
+    /// webview that asks for `bytes=0-` must not lose playback to that page.
+    #[tokio::test]
+    async fn streams_a_whole_file_request_in_bounded_upstream_ranges() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+        struct RangedFile {
+            body: Arc<Vec<u8>>,
+        }
+
+        impl Respond for RangedFile {
+            fn respond(&self, request: &Request) -> ResponseTemplate {
+                let total = self.body.len() as u64;
+                let spec = request
+                    .headers
+                    .get("range")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.strip_prefix("bytes="))
+                    .unwrap_or_default();
+                let (start, end) = spec.split_once('-').unwrap_or(("", ""));
+                let start = start.parse::<u64>().unwrap_or(0);
+                let end = end
+                    .parse::<u64>()
+                    .unwrap_or_else(|_| total.saturating_sub(1))
+                    .min(total.saturating_sub(1));
+                if start == 0 && end.saturating_add(1) >= total {
+                    return ResponseTemplate::new(200)
+                        .insert_header("Content-Type", "text/html; charset=utf-8")
+                        .set_body_string("<html>quota exceeded</html>");
+                }
+                ResponseTemplate::new(206)
+                    .insert_header("Content-Range", format!("bytes {start}-{end}/{total}"))
+                    .set_body_bytes(self.body[start as usize..=end as usize].to_vec())
+            }
+        }
+
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..REMOTE_CHUNK_BYTES + 4096)
+                .map(|index| (index % 251) as u8)
+                .collect(),
+        );
+        let size = body.len() as u64;
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(RangedFile { body: body.clone() })
+            .mount(&mock)
+            .await;
+        let server = LocalMediaServer::start().unwrap();
+        let url = server.register_remote(RemoteSource {
+            client: reqwest::Client::new(),
+            url: format!("{}/file", mock.uri()),
+            headers: Vec::new(),
+            size,
+            content_type: "video/mp4".into(),
+            etag: "\"remote-test\"".into(),
+        });
+        let response = reqwest::Client::new()
+            .get(url)
+            .header(reqwest::header::RANGE, "bytes=0-")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            response.headers()[reqwest::header::CONTENT_RANGE],
+            format!("bytes 0-{}/{size}", size - 1)
+        );
+        let received = response.bytes().await.unwrap();
+        assert_eq!(received.len() as u64, size);
+        assert!(received.as_ref() == body.as_slice());
     }
 
     #[tokio::test]

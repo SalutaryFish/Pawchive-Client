@@ -52,8 +52,10 @@ const KIND_LABEL: Record<string, string> = {
 export const DownloadRow = memo(function DownloadRow({
   record,
   offline = false,
+  onOpenImage,
 }: {
   offline?: boolean;
+  onOpenImage?: (record: DownloadRecord) => void;
   record: DownloadRecord;
 }) {
   const queryClient = useQueryClient();
@@ -91,7 +93,7 @@ export const DownloadRow = memo(function DownloadRow({
 
   const image = useMemo<Attachment>(
     () =>
-      attachmentFromDownload(offline ? { ...record, url: localUrl ?? "", thumbnailUrl: null } : record, localUrl),
+      attachmentFromDownload(offline ? { ...record, thumbnailUrl: null } : record, localUrl, offline),
     [localUrl, record, offline],
   );
 
@@ -145,7 +147,11 @@ export const DownloadRow = memo(function DownloadRow({
   const open = () => {
     if (!canOpen) return;
     if (record.mediaKind === "image") {
-      if (offline && !localUrl) return toast("error", "Local image unavailable");
+      if (offline && !localUrl && !onOpenImage) return toast("error", "Local image unavailable");
+      if (offline && onOpenImage) {
+        onOpenImage(record);
+        return;
+      }
       setViewerOpen(true);
       return;
     }

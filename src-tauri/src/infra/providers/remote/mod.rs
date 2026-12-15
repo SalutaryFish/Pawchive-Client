@@ -330,14 +330,18 @@ impl RemoteResolver {
             ));
         }
         let kind = media_kind_for(&name, &content_type);
+        let mut resolved_headers = headers;
+        if !probed.cookies.is_empty() {
+            resolved_headers.push(("Cookie".into(), probed.cookies.clone()));
+        }
         Ok(RemoteMedia {
             provider,
-            url: direct_url,
+            url: probed.url.clone(),
             name,
             size,
             content_type,
             kind,
-            headers,
+            headers: resolved_headers,
             etag: format!(
                 "\"{}-{}\"",
                 provider.as_str(),
@@ -644,6 +648,8 @@ pub fn needs_resolution(raw: &str) -> bool {
 }
 
 struct Probed {
+    url: String,
+    cookies: String,
     size: Option<u64>,
     content_type: String,
     name: Option<String>,
@@ -656,19 +662,60 @@ async fn probe(
     headers: &[(String, String)],
     provider: MediaProvider,
 ) -> AppResult<Probed> {
-    let mut request = client
-        .get(url)
-        .header(reqwest::header::RANGE, "bytes=0-0")
-        .header(reqwest::header::ACCEPT_ENCODING, "identity");
-    for (name, value) in headers {
-        request = request.header(name, value);
-    }
-    let response = tokio::time::timeout(REQUEST_TIMEOUT, request.send())
-        .await
-        .map_err(|_| AppError::Timeout)?
-        .map_err(|error| {
-            AppError::Network(crate::shared::security::network_error_message(&error))
-        })?;
+    let mut current_url = url.to_string();
+    let mut confirmation_cookies = String::new();
+    let mut retried_confirmation = false;
+    let response = loop {
+        let mut request = client
+            .get(&current_url)
+            .header(reqwest::header::RANGE, "bytes=0-0")
+            .header(reqwest::header::ACCEPT_ENCODING, "identity");
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        if !confirmation_cookies.is_empty() {
+            request = request.header(reqwest::header::COOKIE, &confirmation_cookies);
+        }
+        let response = tokio::time::timeout(REQUEST_TIMEOUT, request.send())
+            .await
+            .map_err(|_| AppError::Timeout)?
+            .map_err(|error| {
+                AppError::Network(crate::shared::security::network_error_message(&error))
+            })?;
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if provider == MediaProvider::GoogleDrive
+            && content_type.starts_with("text/html")
+            && !retried_confirmation
+        {
+            let cookies = response
+                .headers()
+                .get_all(reqwest::header::SET_COOKIE)
+                .iter()
+                .filter_map(|v| v.to_str().ok())
+                .filter_map(|v| v.split(';').next())
+                .collect::<Vec<_>>()
+                .join("; ");
+            let response_url = response.url().to_string();
+            let html = response.text().await.map_err(|e| {
+                AppError::Network(crate::shared::security::network_error_message(&e))
+            })?;
+            if let Some(next) = google_drive_confirmation_url(&html, &response_url)? {
+                current_url = next;
+                confirmation_cookies = cookies;
+                retried_confirmation = true;
+                continue;
+            }
+            return Err(AppError::Unavailable(
+                "Google Drive returned a download page instead of the file; the link may be private, expired or over quota".into()
+            ));
+        }
+        break response;
+    };
     let status = response.status();
     if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
         return Err(AppError::Unavailable(
@@ -738,11 +785,58 @@ async fn probe(
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
     Ok(Probed {
+        url: response.url().to_string(),
+        cookies: confirmation_cookies,
         size,
         content_type,
         name,
         etag,
     })
+}
+
+pub(crate) fn google_drive_confirmation_url(
+    html: &str,
+    original: &str,
+) -> AppResult<Option<String>> {
+    if !html.to_ascii_lowercase().contains("google drive")
+        || !html.to_ascii_lowercase().contains("download")
+    {
+        return Ok(None);
+    }
+    let input = Regex::new(r#"(?is)<input\b[^>]*>"#).expect("valid input regex");
+    let attr = |tag: &str, key: &str| -> Option<String> {
+        let regex = Regex::new(&format!(r#"(?is)\b{key}\s*=\s*["']([^"']*)["']"#)).ok()?;
+        regex
+            .captures(tag)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_string())
+    };
+    let form = Regex::new(r#"(?is)<form\b[^>]*>"#).expect("valid form regex");
+    let action = form
+        .captures(html)
+        .and_then(|c| c.get(0))
+        .and_then(|m| attr(m.as_str(), "action"));
+    let Some(action) = action else {
+        return Ok(None);
+    };
+    let mut values = Vec::new();
+    for found in input.find_iter(html) {
+        let tag = found.as_str();
+        if let (Some(name), Some(value)) = (attr(tag, "name"), attr(tag, "value")) {
+            values.push((name, value));
+        }
+    }
+    if !values.iter().any(|(name, _)| name == "confirm") {
+        return Ok(None);
+    }
+    let base = url::Url::parse(original).map_err(|e| AppError::Validation(e.to_string()))?;
+    let mut target = base
+        .join(&action)
+        .map_err(|e| AppError::Validation(e.to_string()))?;
+    target.query_pairs_mut().extend_pairs(values);
+    Ok(Some(
+        validate_media_remote_url(target.as_str())?.to_string(),
+    ))
 }
 
 fn provider_label(provider: MediaProvider) -> &'static str {
@@ -1338,6 +1432,31 @@ fn percent_decode(raw: &str) -> String {
 mod tests {
     use super::gofile::{extract_website_secret, pick_gofile_file};
     use super::*;
+
+    #[test]
+    fn extracts_google_drive_large_file_confirmation_fields() {
+        let html = r#"<html><title>Google Drive - Virus scan warning</title><form action="https://drive.usercontent.google.com/download"><input type="hidden" name="id" value="abc123"><input type="hidden" name="export" value="download"><input type="hidden" name="confirm" value="t"><input type="hidden" name="uuid" value="one-time"></form></html>"#;
+        let resolved = google_drive_confirmation_url(
+            html,
+            "https://drive.usercontent.google.com/download?id=abc123&export=download&confirm=t",
+        )
+        .unwrap()
+        .unwrap();
+        let url = url::Url::parse(&resolved).unwrap();
+        let values: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(values.get("uuid").map(String::as_str), Some("one-time"));
+        assert_eq!(values.get("confirm").map(String::as_str), Some("t"));
+    }
+
+    #[test]
+    fn ignores_unrelated_google_drive_html() {
+        assert!(google_drive_confirmation_url(
+            "<html><title>Google Drive</title>sign in</html>",
+            "https://drive.usercontent.google.com/download?id=abc",
+        )
+        .unwrap()
+        .is_none());
+    }
 
     #[tokio::test]
     async fn primes_nextcloud_children_from_a_folder_listing() {

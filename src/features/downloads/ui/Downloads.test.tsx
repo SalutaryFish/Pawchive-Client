@@ -72,7 +72,7 @@ describe("downloads page", () => {
     vi.clearAllMocks();
     window.localStorage.clear();
     useAppStore.setState({
-      settings: DEFAULT_SETTINGS,
+      settings: { ...DEFAULT_SETTINGS, showOfflineLibrary: true },
       toasts: [],
     });
     vi.mocked(api.listDownloads).mockResolvedValue([
