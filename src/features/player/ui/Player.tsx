@@ -21,7 +21,6 @@ import { PlaylistPicker } from "../../playlists/ui/PlaylistPicker";
 import {
   CompactControls,
   ExpandedControls,
-  PictureControls,
 } from "./Controls";
 import { CompactQueuePanel, QueuePanel } from "./Queue";
 import { PlayerStage } from "./Stage";
@@ -49,7 +48,6 @@ export function Player() {
   const [videoReady, setVideoReady] = useState(false);
   const [stageBounds, setStageBounds] = useState({ width: 0, height: 0 });
   const [controlsVisible, setControlsVisible] = useState(true);
-  const [floatingId, setFloatingId] = useState<string | null>(null);
   const [showQueue, setShowQueue] = useState(false);
   const isLandscape = useIsLandscape();
   const [playlistItem, setPlaylistItem] = useState<PlaylistItemInput | null>(null);
@@ -109,10 +107,6 @@ export function Player() {
     [item?.filePath, item?.localPath, progressKey],
   );
   const isAudio = item?.mediaKind === "audio";
-  const floating = !expanded && !isAudio && floatingId === itemId;
-  useEffect(() => {
-    if (expanded || floatingId !== itemId) setFloatingId(null);
-  }, [expanded, floatingId, itemId]);
   const { fullscreen, setFullscreen, toggleFullscreen } = useFullscreen();
   const { startTranscode, resetTranscode, transcodeText } = useTranscode({
     item,
@@ -273,7 +267,7 @@ export function Player() {
     return () => window.clearTimeout(timer);
   }, [volume, speed, saveSettings]);
 
-  useMediaSession(item, videoRef);
+  useMediaSession(item);
 
   const forcePlayback = useCallback(() => {
     const video = videoRef.current;
@@ -424,7 +418,7 @@ export function Player() {
       source={source}
       error={error}
       videoReady={videoReady}
-      videoStageStyle={floating ? { width: "100%", height: "100%" } : videoStageStyle}
+      videoStageStyle={videoStageStyle}
       onLoadedMetadata={onLoadedMetadata}
       onLoadedData={onLoadedData}
       onDurationChange={(nextDuration) => {
@@ -548,10 +542,6 @@ export function Player() {
       onToggleQueue={() => setShowQueue((value) => !value)}
       onAddToPlaylist={openPlaylistPicker}
       fullscreen={fullscreen}
-      onFloat={!isAudio && videoReady ? () => {
-        collapse();
-        setFloatingId(item.id);
-      } : undefined}
       onTogglePicture={!isAudio && videoReady && canFloat(videoRef.current) ? () => {
         const video = videoRef.current;
         if (video) void togglePicture(video).catch(() =>
@@ -568,16 +558,14 @@ export function Player() {
       className={
         expanded
           ? "fixed inset-0 z-[80] bg-[#0d0f10] text-white animate-fade-in"
-          : floating
-            ? "fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-3 z-40 aspect-video w-[min(23rem,calc(100vw-1.5rem),75vh)] overflow-hidden rounded-xl border border-line bg-black text-white shadow-2xl"
-            : "player-bar relative z-40 flex shrink-0 items-center gap-3 border-t border-line/70 bg-surface px-4 py-2.5"
+          : "player-bar relative z-40 flex shrink-0 items-center gap-3 border-t border-line/70 bg-surface px-4 py-2.5"
       }
     >
       <div
         key="content"
         ref={stageContainerRef}
         className={
-          expanded || floating
+          expanded
             ? "absolute inset-0 flex items-center justify-center overflow-hidden bg-black"
             : "flex min-w-0 flex-1 items-center gap-3"
         }
@@ -604,15 +592,7 @@ export function Player() {
           </>
         ) : null}
 
-        {floating && (
-          <PictureControls
-            playing={playing}
-            onTogglePlayback={togglePlayback}
-            onExpand={() => setExpanded(true)}
-            onClose={() => setFloatingId(null)}
-          />
-        )}
-        {!expanded && !floating ? (
+        {!expanded ? (
           <div key="panel" className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <button

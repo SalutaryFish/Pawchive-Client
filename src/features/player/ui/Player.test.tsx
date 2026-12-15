@@ -323,7 +323,7 @@ describe("player", () => {
     expect(video.currentTime).toBe(52);
   });
 
-  it("skips in the same video across compact, expanded and floating views", async () => {
+  it("keeps keyboard skipping without adding skip buttons or custom PiP", async () => {
     const original = useAppStore.getState().settings;
     const view = render(<Player />);
     try {
@@ -332,20 +332,15 @@ describe("player", () => {
       fireEvent.loadedMetadata(video);
       fireEvent.loadedData(video);
       act(() => usePlayerStore.setState({ currentTime: 5, duration: 40 }));
-      fireEvent.click(screen.getByLabelText("Skip back 10 seconds"));
-      expect(video.currentTime).toBe(0);
+      expect(screen.queryByLabelText(/^Skip (back|forward)/)).toBeNull();
       fireEvent.click(screen.getByLabelText("Expand player"));
       act(() => useAppStore.setState({ settings: { ...original, skipSeconds: 30 } }));
       fireEvent.keyDown(window, { key: "ArrowRight" });
-      expect(video.currentTime).toBe(30);
-      fireEvent.click(screen.getByLabelText("Picture-in-picture"));
-      expect(screen.getByLabelText("Picture-in-picture controls")).toBeInTheDocument();
-      fireEvent.click(screen.getByLabelText("Skip forward 30 seconds"));
-      expect(video.currentTime).toBe(40);
-      fireEvent.click(screen.getByLabelText("Skip back 30 seconds"));
-      expect(video.currentTime).toBe(10);
-      fireEvent.click(screen.getByLabelText("Return to player bar"));
-      expect(screen.queryByLabelText("Picture-in-picture controls")).toBeNull();
+      expect(video.currentTime).toBe(35);
+      fireEvent.keyDown(window, { key: "ArrowLeft" });
+      expect(video.currentTime).toBe(5);
+      expect(screen.queryByLabelText(/^Skip (back|forward)/)).toBeNull();
+      expect(screen.queryByLabelText("Picture-in-picture")).toBeNull();
       expect(document.querySelector("video")).toBe(video);
     } finally {
       view.unmount();

@@ -4,11 +4,6 @@ type WebkitVideo = HTMLVideoElement & {
   webkitSetPresentationMode?: (mode: string) => void;
 };
 
-export function isInPicture(video?: WebkitVideo | null) {
-  return Boolean(video && (document.pictureInPictureElement === video ||
-    video.webkitPresentationMode === "picture-in-picture"));
-}
-
 export function canFloat(video: WebkitVideo | null) {
   return Boolean(video && !video.disablePictureInPicture &&
     ((document.pictureInPictureEnabled && typeof video.requestPictureInPicture === "function") ||

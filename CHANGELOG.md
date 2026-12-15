@@ -13,7 +13,7 @@ project follows [Semantic Versioning](https://semver.org/).
 - Group offline files by post or creator, show a flat list, filter by media type and sort downloads.
 - Pause transfers, prioritize queued files and choose one to four simultaneous downloads in Settings.
 - Resume verified HTTP prefixes after pauses, connection failures and restarts.
-- Skip back and ahead in the floating player. Set the interval in Settings → Player.
+- Set the keyboard and default media seek interval in Settings → Player.
 - Export version 2 settings backups and import version 1 with a 10-second skip interval.
 - Sort search results across loaded pages and scan beyond empty filtered pages.
 - Opt into library backups in Settings. Merge playlists, resume positions,

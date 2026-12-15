@@ -116,15 +116,9 @@ media player.
 
 ## Picture-in-picture
 
-Expand a playing video and choose Picture-in-picture to float the video
-over Pawchive while browsing. The controls let you skip back, pause or play,
-skip ahead, expand the video or return to the player bar.
+For supported videos, expand the player and choose Picture-in-picture.
+The system controls the native window and its buttons.
 
-Settings → Player → Skip interval changes both skip buttons and the expanded
-player’s left and right arrow shortcuts. The default is 10 seconds. The
-available intervals are 5, 10, 15, 20, 30, 45 and 60 seconds.
-
-System picture-in-picture appears when the webview supports native PiP.
-The system chooses which controls to show. During native PiP, Media Session
-seek and previous/next actions skip within the video. Previous/next actions
-resume queue navigation after exit.
+Settings → Player → Skip interval sets how far the expanded player’s left
+and right arrow keys seek. System seek commands also use this interval
+when they supply no offset. The default is 10 seconds.
