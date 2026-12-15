@@ -25,6 +25,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 vi.mock("../../../shared/api", () => ({
   api: {
     canTranscode: vi.fn(),
+    downloadConcurrency: vi.fn(async (limit?: number) => limit ?? 2),
     getAccountState: vi.fn(),
     getSettings: vi.fn(),
     saveSettings: vi.fn(),

@@ -16,6 +16,8 @@ import { api } from "../../../shared/api";
 import { errorMessage } from "../../../shared/lib/constants";
 import { isCreatorBlocked } from "../../../shared/lib/blockedCreators";
 import { cn } from "../../../shared/lib/format";
+import { compareDownloads, matchesMedia, type DownloadSort, type MediaFilter } from "../model/downloadFilters";
+import { DownloadFilters } from "./DownloadFilters";
 import { OfflineLibrary } from "./OfflineLibrary";
 import { DownloadRow } from "./DownloadRow";
 import { CreatorDownloadDialog } from "./CreatorDownloadDialog";
@@ -36,9 +38,6 @@ const DOWNLOAD_CHUNK = 80;
 let savedDownloadsVisible = DOWNLOAD_CHUNK;
 
 type StatusFilter = "all" | "active" | "completed" | "failed" | "cancelled" | "paused";
-type MediaFilter = "all" | "image" | "video" | "audio" | "file";
-type DownloadSort = "newest" | "oldest" | "largest" | "name";
-
 const STATUS_LABELS: Record<StatusFilter, string> = {
   all: "All",
   active: "Active",
@@ -72,18 +71,6 @@ export function DownloadsPage() {
   useEffect(() => {
     savedDownloadsVisible = visibleCount;
   }, [visibleCount]);
-
-  const concurrency = useQuery({
-    queryKey: queryKeys.downloadConcurrency(),
-    queryFn: () => api.downloadConcurrency(),
-    networkMode: "always",
-  });
-  const changeConcurrency = useMutation({
-    networkMode: "always",
-    mutationFn: (limit: number) => api.downloadConcurrency(limit),
-    onSuccess: value => { queryClient.setQueryData(queryKeys.downloadConcurrency(), value); },
-    onError: error => reportError(error, "Could not change download limit"),
-  });
 
   const downloads = useQuery({
     enabled: !offline,
@@ -196,33 +183,9 @@ export function DownloadsPage() {
           return false;
         }
       }
-      if (mediaFilter === "image" && item.mediaKind !== "image") return false;
-      if (mediaFilter === "video" && item.mediaKind !== "video") return false;
-      if (mediaFilter === "audio" && item.mediaKind !== "audio") return false;
-      if (
-        mediaFilter === "file" &&
-        item.mediaKind !== "document" &&
-        item.mediaKind !== "other"
-      ) {
-        return false;
-      }
-      return true;
+      return matchesMedia(item, mediaFilter);
     });
-    return [...matches].sort((left, right) => {
-      if (sort === "oldest") return left.createdAt - right.createdAt;
-      if (sort === "largest") {
-        return (
-          (right.totalBytes ?? right.downloadedBytes) -
-          (left.totalBytes ?? left.downloadedBytes)
-        );
-      }
-      if (sort === "name") {
-        return (left.title || left.fileName).localeCompare(
-          right.title || right.fileName,
-        );
-      }
-      return right.createdAt - left.createdAt;
-    });
+    return matches.sort(compareDownloads(sort));
   }, [allItems, mediaFilter, searchText, sort, statusFilter]);
 
   const visibleItems = filteredItems.slice(0, visibleCount);
@@ -295,17 +258,9 @@ export function DownloadsPage() {
     <div className="mx-auto max-w-5xl pb-10">
       <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-xs text-muted">
-            Simultaneous downloads
-            <select value={concurrency.data ?? 1} disabled={changeConcurrency.isPending || !concurrency.data}
-              className="rounded-lg border border-line bg-base p-2 text-ink"
-              onChange={event => changeConcurrency.mutate(Number(event.target.value))}>
-              {[1, 2, 3, 4].map(n => <option key={n}>{n}</option>)}
-            </select>
-          </label>
           <Button size="sm" variant="secondary" onClick={() => setOffline(true)}>Offline library</Button>
           <Button
-            variant="primary"
+            variant="secondary"
             size="sm"
             onClick={() => setCreatorDownloadOpen(true)}
           >
@@ -377,33 +332,10 @@ export function DownloadsPage() {
                   className="h-9 w-full rounded-lg border border-line bg-base pl-9 pr-3 text-xs text-ink outline-none transition placeholder:text-dim focus:border-accent/70"
                 />
               </div>
-              <select
-                value={mediaFilter}
-                onChange={(event) =>
-                  setMediaFilter(event.target.value as MediaFilter)
-                }
-                aria-label="Filter by media type"
-                className="h-9 rounded-lg border border-line bg-base px-2.5 text-xs text-ink outline-none focus:border-accent/70"
-              >
-                <option value="all">All media</option>
-                <option value="image">Images</option>
-                <option value="video">Video</option>
-                <option value="audio">Audio</option>
-                <option value="file">Files</option>
-              </select>
-              <select
-                value={sort}
-                onChange={(event) =>
-                  setSort(event.target.value as DownloadSort)
-                }
-                aria-label="Sort downloads"
-                className="h-9 rounded-lg border border-line bg-base px-2.5 text-xs text-ink outline-none focus:border-accent/70"
-              >
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-                <option value="largest">Largest first</option>
-                <option value="name">Name</option>
-              </select>
+              <DownloadFilters
+                mediaFilter={mediaFilter} setMediaFilter={setMediaFilter}
+                sort={sort} setSort={setSort}
+              />
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1">

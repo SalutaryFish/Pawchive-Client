@@ -7,55 +7,103 @@ import { queryKeys } from "../../../shared/query/keys";
 import { Button } from "../../../shared/ui";
 import type { DownloadRecord } from "../../../shared/types";
 import { DownloadRow } from "./DownloadRow";
+import { compareDownloads, matchesMedia, type DownloadSort, type MediaFilter } from "../model/downloadFilters";
+import { DownloadFilters } from "./DownloadFilters";
+
+type Grouping = "post" | "creator" | "none";
+const PAGE = 30;
 
 export function OfflineLibrary({ onClose }: { onClose: () => void }) {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const [count, setCount] = useState(30);
+  const [count, setCount] = useState(PAGE);
+  const [grouping, setGrouping] = useState<Grouping>("post");
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
+  const [sort, setSort] = useState<DownloadSort>("newest");
+  function resetList() {
+    setOpen(null);
+    setCount(PAGE);
+  }
   const blocked = useAppStore(state => state.settings.blockedCreators);
   const downloads = useQuery({
     queryKey: queryKeys.offlineLibrary(), queryFn: () => api.listDownloads(true),
     networkMode: "always",
   });
-  const posts = useMemo(() => {
-    const groups = new Map<string, DownloadRecord[]>();
+  const entries = useMemo(() => {
     const query = filter.trim().toLowerCase();
-    for (const row of downloads.data ?? []) {
-      if (row.status !== "completed" || isCreatorBlocked(blocked, row.service, row.creatorId)) continue;
-      const key = JSON.stringify([row.service, row.creatorId, row.postId || row.id]);
+    const matches = (downloads.data ?? []).filter(row =>
+      row.status === "completed" && !isCreatorBlocked(blocked, row.service, row.creatorId) &&
+      matchesMedia(row, mediaFilter) && (!query ||
+        [row.creatorName, row.title, row.fileName, row.service].some(value => value.toLowerCase().includes(query)))
+    ).sort(compareDownloads(sort));
+
+    const groups = new Map<string, DownloadRecord[]>();
+    for (const row of matches) {
+      const creator = [row.service, row.creatorId || row.creatorName || row.id];
+      const key = grouping === "none" ? row.id : JSON.stringify(
+        grouping === "creator" ? creator : [...creator, row.postId || null, row.postId ? null : row.id],
+      );
       const files = groups.get(key);
       if (files) files.push(row);
       else groups.set(key, [row]);
     }
-    return [...groups.values()].filter(files => files.some(row =>
-      [row.creatorName, row.title, row.fileName, row.service].some(value => value.toLowerCase().includes(query))));
-  }, [downloads.data, blocked, filter]);
+    const list = [...groups.entries()];
+    if (sort === "name" && grouping === "creator") {
+      list.sort(([, a], [, b]) => a[0].creatorName.localeCompare(b[0].creatorName));
+    }
+    return list;
+  }, [downloads.data, blocked, filter, grouping, mediaFilter, sort]);
+
   return <section className="mx-auto max-w-5xl space-y-4 pb-10">
     <div className="flex items-center justify-between gap-3">
       <h2 className="font-bold">Offline library</h2>
       <Button size="sm" variant="secondary" onClick={onClose}>Back to downloads</Button>
     </div>
     <input aria-label="Search offline library" placeholder="Search creators, posts and files…"
-      value={filter} onChange={event => { setFilter(event.target.value); setCount(30); }}
+      value={filter} onChange={event => { setFilter(event.target.value); resetList(); }}
       className="h-10 w-full rounded-lg border border-line bg-base px-3 text-sm" />
+    <div className="flex flex-wrap gap-2">
+      <select
+        aria-label="Group by" value={grouping}
+        className="h-9 rounded-lg border border-line bg-base px-2.5 text-xs text-ink outline-none focus:border-accent/70"
+        onChange={event => { setGrouping(event.target.value as Grouping); resetList(); }}
+      >
+        <option value="post">Group by post</option>
+        <option value="creator">Group by creator</option>
+        <option value="none">No grouping</option>
+      </select>
+      <DownloadFilters
+        mediaFilter={mediaFilter} setMediaFilter={value => { setMediaFilter(value); resetList(); }}
+        sort={sort} setSort={value => { setSort(value); resetList(); }}
+      />
+    </div>
     {downloads.isError ? <Button onClick={() => void downloads.refetch()}>Retry local library</Button> :
-      downloads.isLoading ? "Reading downloads…" : !posts.length ? "No downloaded posts match." : null}
-    {posts.slice(0, count).map(files => <details className="rounded-xl2 border border-line bg-card p-3" key={files[0].id}
-      open={open === files[0].id} onToggle={event => {
-        if (event.currentTarget.open) setOpen(files[0].id);
-        else setOpen(id => id === files[0].id ? null : id);
-      }}>
-      <summary className="cursor-pointer text-sm">
-        <strong>{files[0].title || files[0].fileName}</strong>
-        <span className="ml-2 text-muted">{files[0].creatorName} · {files[0].service} · {files.length} files</span>
-      </summary>
-      {open === files[0].id && <OfflinePost files={files} />}
-    </details>)}
-    {count < posts.length && <Button onClick={() => setCount(count + 30)}>Show more posts</Button>}
+      downloads.isLoading ? "Reading downloads…" : !entries.length ? "No downloaded files match." : null}
+    {entries.slice(0, count).map(([key, files]) => {
+      const first = files[0];
+      if (grouping === "none") return <DownloadRow key={key} record={first} offline />;
+      const name = first.creatorName || first.creatorId || "Unknown creator";
+      return (
+        <details key={key} className="rounded-xl2 border border-line bg-card p-3" open={open === key}>
+          <summary className="cursor-pointer break-words text-sm" onClick={event => {
+            event.preventDefault();
+            setOpen(current => current === key ? null : key);
+          }}>
+            <strong>{grouping === "creator" ? name : first.title || first.fileName}</strong>
+            <span className="ml-2 text-muted">
+              {grouping === "post" && name + " · "}{first.service} · {files.length} {files.length === 1 ? "file" : "files"}
+            </span>
+          </summary>
+          {open === key && <OfflineGroup files={files} />}
+        </details>
+      );
+    })}
+    {count < entries.length && <Button onClick={() => setCount(count + PAGE)}>Show more</Button>}
   </section>;
 }
 
-function OfflinePost({ files }: { files: DownloadRecord[] }) {
+function OfflineGroup({ files }: { files: DownloadRecord[] }) {
+  const [count, setCount] = useState(PAGE);
   const first = files[0];
   const creator = useQuery({
     queryKey: queryKeys.creator(first.service, first.creatorId),
@@ -65,6 +113,7 @@ function OfflinePost({ files }: { files: DownloadRecord[] }) {
   return <div className="mt-3 space-y-2">
     {creator.data && <p className="text-xs text-muted">{creator.data.name} · {creator.data.public_id ?? creator.data.id}
       {creator.data.favorited != null && " · " + creator.data.favorited + " favorites"}</p>}
-    {files.map(record => <DownloadRow key={record.id} record={record} offline />)}
+    {files.slice(0, count).map(record => <DownloadRow key={record.id} record={record} offline />)}
+    {count < files.length && <Button size="sm" onClick={() => setCount(count + PAGE)}>Show more files</Button>}
   </div>;
 }

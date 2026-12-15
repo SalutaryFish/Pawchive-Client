@@ -1,5 +1,5 @@
 import { exportSchedules, importSchedules } from "../../downloads/model/downloadSchedules";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Ban,
   BookOpen,
@@ -137,6 +137,18 @@ export function SettingsPage() {
   const lastVolumeSave = useRef<number | null>(null);
   const lastKeywordSave = useRef<string | null>(null);
   const keywordDirty = useRef(false);
+  const concurrency = useQuery({
+    queryKey: queryKeys.downloadConcurrency(),
+    queryFn: () => api.downloadConcurrency(),
+    networkMode: "always",
+  });
+  const changeConcurrency = useMutation({
+    networkMode: "always",
+    mutationFn: (limit: number) => api.downloadConcurrency(limit),
+    onSuccess: value => { queryClient.setQueryData(queryKeys.downloadConcurrency(), value); },
+    onError: error => reportError(error, "Could not change download limit"),
+  });
+
   const transcodeAvailable = useQuery({
     queryKey: queryKeys.canTranscode(),
     queryFn: () => api.canTranscode(),
@@ -794,6 +806,23 @@ export function SettingsPage() {
 
         <SettingsSection icon={FolderOpen} title="Downloads">
           <div className="space-y-2">
+            <label className="flex items-center justify-between gap-3 py-1.5 text-xs font-medium text-ink">
+              Simultaneous downloads
+              <select
+                value={concurrency.data ?? ""}
+                disabled={changeConcurrency.isPending || !concurrency.data}
+                className="h-8 w-24 rounded-lg border border-line bg-base px-2 text-xs text-ink outline-none focus:border-accent/70"
+                onChange={(event) => changeConcurrency.mutate(Number(event.target.value))}
+              >
+                {!concurrency.data && <option value="">—</option>}
+                {[1, 2, 3, 4].map(n => <option key={n}>{n}</option>)}
+              </select>
+            </label>
+            {concurrency.isError && (
+              <Button size="sm" variant="secondary" onClick={() => void concurrency.refetch()}>
+                Retry loading download limit
+              </Button>
+            )}
             <code className="block break-all rounded-lg border border-line/70 bg-base px-2.5 py-2 text-[10px] text-muted">
               {isIos
                 ? "Files → On My iPhone → Pawchive → Downloads"

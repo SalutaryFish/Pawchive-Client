@@ -138,11 +138,42 @@ describe("downloads page", () => {
 
   it("opens a local library of completed posts without online enrichment", async () => {
     wrapper(<DownloadsPage />);
+    expect(screen.queryByLabelText("Simultaneous downloads")).toBeNull();
+    expect(api.downloadConcurrency).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "Offline library" }));
     expect(await screen.findByText("Done audio")).toBeInTheDocument();
     expect(api.listDownloads).toHaveBeenCalledWith(true);
     expect(screen.queryByText("Active video")).toBeNull();
     expect(screen.queryByText("Failed file")).toBeNull();
+  });
+
+  it("groups offline files by service and creator, or filters and sorts a flat list", async () => {
+    vi.mocked(api.listDownloads).mockResolvedValue([
+      record({ id: "1", title: "Clip", status: "completed", createdAt: 3 }),
+      record({ id: "2", title: "Song", postId: "3", status: "completed", mediaKind: "audio", createdAt: 2 }),
+      record({ id: "3", title: "Other service", service: "fanbox", status: "completed" }),
+      record({ id: "4", title: "Pending" }),
+    ]);
+    wrapper(<DownloadsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Offline library" }));
+    await screen.findByText("Song");
+    expect(document.querySelectorAll("summary")).toHaveLength(3);
+    const grouping = screen.getByLabelText("Group by");
+    fireEvent.change(grouping, { target: { value: "creator" } });
+    expect(document.querySelectorAll("summary")).toHaveLength(2);
+    fireEvent.click(screen.getByText(/patreon · 2 files/));
+    expect(screen.getByText("Song")).toBeInTheDocument();
+    fireEvent.change(grouping, { target: { value: "none" } });
+    expect(document.querySelector("summary")).toBeNull();
+    expect(screen.queryByText("Pending")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Sort downloads"), { target: { value: "oldest" } });
+    expect(screen.getByText("Other service").compareDocumentPosition(screen.getByText("Clip")) &
+      Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter by media type"), { target: { value: "audio" } });
+    expect(screen.queryByText("Clip")).toBeNull();
+    expect(screen.getByText("Song")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search offline library"), { target: { value: "clip title" } });
+    expect(screen.getByText("No downloaded files match.")).toBeInTheDocument();
   });
 
   it("routes queue controls to the selected transfer", async () => {
