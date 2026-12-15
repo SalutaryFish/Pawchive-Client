@@ -160,7 +160,10 @@ pub fn run() {
                 settings: Arc::new(RwLock::new(settings)),
                 cancellations: Arc::new(Mutex::new(Default::default())),
                 downloads: Arc::new(Mutex::new(Default::default())),
-                download_gate: Arc::new(crate::infra::downloads::DownloadGate::new(download_limit)),
+                download_gate: Arc::new(crate::infra::downloads::DownloadGate::with_priority(
+                    download_limit,
+                    media_server.priority(),
+                )),
                 http,
                 mega,
                 proton,

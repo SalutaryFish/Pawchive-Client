@@ -1,5 +1,6 @@
+use crate::infra::streaming::PlaybackPriority;
 use std::collections::{HashSet, VecDeque};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -15,16 +16,25 @@ struct Queue {
 pub(crate) struct DownloadGate {
     queue: Mutex<Queue>,
     changed: Notify,
+    priority: Arc<PlaybackPriority>,
 }
 
 impl DownloadGate {
+    #[cfg(test)]
     pub fn new(limit: usize) -> Self {
+        Self::with_priority(limit, Arc::new(PlaybackPriority::new()))
+    }
+
+    /// Share the media server's playback gate so active playback caps
+    /// downloads to one running job.
+    pub fn with_priority(limit: usize, priority: Arc<PlaybackPriority>) -> Self {
         Self {
             queue: Mutex::new(Queue {
                 limit: limit.clamp(1, 4),
                 ..Default::default()
             }),
             changed: Notify::new(),
+            priority,
         }
     }
 
@@ -71,7 +81,8 @@ impl DownloadGate {
                     self.changed.notify_waiters();
                     return None;
                 }
-                if queue.running < queue.limit && queue.waiting.front().is_some_and(|v| v == id) {
+                let limit = self.priority.effective_download_limit(queue.limit);
+                if queue.running < limit && queue.waiting.front().is_some_and(|v| v == id) {
                     queue.waiting.pop_front();
                     queue.running += 1;
                     self.changed.notify_waiters();
@@ -113,5 +124,35 @@ mod tests {
         assert_eq!(gate.lock().running, 1);
         drop(c);
         assert!(gate.acquire("d", &token).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn playback_caps_concurrent_downloads_to_one() {
+        let priority = Arc::new(PlaybackPriority::new());
+        let gate = DownloadGate::with_priority(3, priority.clone());
+        let token = CancellationToken::new();
+        for id in ["a", "b", "c"] {
+            gate.register(id);
+        }
+        let lease = priority.begin();
+        let a = gate.acquire("a", &token).await.unwrap();
+        // With playback active only one download runs: the second stays queued
+        // until its token is cancelled (or playback ends).
+        let cancelled = CancellationToken::new();
+        let cancel_later = cancelled.clone();
+        let cancel_task = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            cancel_later.cancel();
+        });
+        assert!(gate.acquire("b", &cancelled).await.is_none());
+        cancel_task.await.unwrap();
+        assert_eq!(gate.lock().running, 1);
+        drop(lease);
+        // Ending playback restores the configured concurrency: the next queued
+        // download ("c" is now at the front) starts alongside "a".
+        let c = gate.acquire("c", &token).await.unwrap();
+        assert_eq!(gate.lock().running, 2);
+        drop(a);
+        drop(c);
     }
 }

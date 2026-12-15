@@ -307,6 +307,7 @@ async fn save_download_response(
             last_emit: Instant::now(),
         };
         let mut response = response;
+        let priority = state.media_server.priority();
         let result = crate::infra::transfer::copy_suffix(
             &mut response,
             &mut file,
@@ -315,6 +316,7 @@ async fn save_download_response(
             total,
             "file",
             Some(&mut progress),
+            Some(priority.as_ref()),
         )
         .await;
         if result.is_err() && part.is_some() {

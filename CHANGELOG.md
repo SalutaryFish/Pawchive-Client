@@ -8,6 +8,12 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Prefetch the next media ranges while the current one plays, with a bounded
+  read-ahead buffer that uses smaller limits on mobile.
+- Decrypt Proton Drive blocks concurrently by grouping block reads, and tune
+  remote stream concurrency to the measured bandwidth and playback bitrate.
+- Prioritize active playback over background downloads, cache fills and
+  thumbnails.
 - Optionally reopen the desktop app for the next scheduled download after a normal quit.
 - Check visible favorites for new posts when the archive update time changes.
 - Group offline files by post or creator, show a flat list, filter by media type and sort downloads.
@@ -22,9 +28,11 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Stream large Google Drive files in bounded ranges so the provider's quota
-  page no longer replaces the media and drops playback into an impossible
-  transcode.
+- Stream and transcode large Google Drive files in bounded ranges so the
+  provider's quota page no longer replaces the media or drops playback into a
+  whole-file request.
+- Report when Google Drive has temporarily exceeded a file's download quota
+  instead of showing that the media source returned HTML.
 - Load profiles, linked creators and posts with numeric archive identifiers.
 - Keep cancelled downloads out of Retry failed.
 

@@ -710,6 +710,12 @@ async fn probe(
                 retried_confirmation = true;
                 continue;
             }
+            if is_quota_page(&html) {
+                return Err(AppError::Unavailable(
+                    "Google Drive has exceeded its download quota for this file; try again later"
+                        .into(),
+                ));
+            }
             return Err(AppError::Unavailable(
                 "Google Drive returned a download page instead of the file; the link may be private, expired or over quota".into()
             ));
@@ -792,6 +798,14 @@ async fn probe(
         name,
         etag,
     })
+}
+
+/// Google Drive answers downloads of a file that has hit its daily download
+/// quota with a 200 HTML page. The UI should show that reason instead of a
+/// generic provider failure or an HTML decoding error.
+pub(crate) fn is_quota_page(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    lower.contains("quota exceeded") || lower.contains("too many users have viewed or downloaded")
 }
 
 pub(crate) fn google_drive_confirmation_url(
@@ -1741,6 +1755,16 @@ mod tests {
             dropbox_direct_url("https://www.dropbox.com/scl/fo/key/hash/Normal.mp4?rlkey=key&dl=0")
                 .unwrap();
         assert!(child.contains("raw=1"));
+    }
+
+    #[test]
+    fn recognises_google_drive_quota_pages() {
+        assert!(is_quota_page(
+            "<html><title>Google Drive - Quota exceeded</title>Too many users have viewed or downloaded this file recently.</html>"
+        ));
+        assert!(!is_quota_page(
+            "<html><title>Google Drive - Virus scan warning</title>Download anyway</html>"
+        ));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use crate::app::state::AppState;
 use crate::infra::media_cache::MediaCacheProgress;
+use crate::infra::streaming::{PlaybackPriority, BACKGROUND_YIELD_BYTES};
 use crate::infra::transcode::TranscodeProgress;
 use crate::shared::error::{AppError, AppResult};
 use crate::shared::models::DownloadRecord;
@@ -111,6 +112,7 @@ impl TransferProgress<'_> {
 /// Copy a response body into an open file with cancellation, an idle read
 /// timeout, a byte cap and throttled progress. The caller owns the file,
 /// temporary-file cleanup and a fallback if the transfer fails.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn copy_response(
     response: &mut reqwest::Response,
     file: &mut BufWriter<tokio::fs::File>,
@@ -119,6 +121,7 @@ pub(crate) async fn copy_response(
     total: Option<u64>,
     write_error: &str,
     progress: Option<&mut TransferProgress<'_>>,
+    priority: Option<&PlaybackPriority>,
 ) -> AppResult<TransferOutcome> {
     copy_suffix(
         response,
@@ -128,10 +131,12 @@ pub(crate) async fn copy_response(
         total,
         write_error,
         progress,
+        priority,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn copy_suffix(
     response: &mut reqwest::Response,
     file: &mut BufWriter<tokio::fs::File>,
@@ -140,6 +145,7 @@ pub(crate) async fn copy_suffix(
     total: Option<u64>,
     write_error: &str,
     mut progress: Option<&mut TransferProgress<'_>>,
+    priority: Option<&PlaybackPriority>,
 ) -> AppResult<TransferOutcome> {
     if offset > 0 && response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
         return Err(AppError::Network("expected a partial response".into()));
@@ -164,6 +170,10 @@ pub(crate) async fn copy_suffix(
         total
     };
     let mut downloaded = offset;
+    // Background transfers yield to active playback once per bounded amount
+    // of copied data so a thumbnail, cache fill or download cannot starve the
+    // player's loopback stream.
+    let mut since_yield = 0u64;
     loop {
         let chunk = if let Some(token) = token {
             tokio::select! {
@@ -200,6 +210,13 @@ pub(crate) async fn copy_suffix(
             .map_err(|error| AppError::Io(format!("could not write {write_error}: {error}")))?;
         if let Some(progress) = progress.as_deref_mut() {
             progress.report(downloaded, total).await;
+        }
+        since_yield = since_yield.saturating_add(chunk.len() as u64);
+        if since_yield >= BACKGROUND_YIELD_BYTES {
+            since_yield = 0;
+            if let Some(priority) = priority {
+                priority.background_yield().await;
+            }
         }
     }
     if downloaded == offset {
@@ -254,6 +271,7 @@ mod tests {
             Some(6),
             "test file",
             None,
+            None,
         )
         .await
         .unwrap();
@@ -278,6 +296,7 @@ mod tests {
             Some(4),
             Some(6),
             "test file",
+            None,
             None,
         )
         .await
@@ -321,6 +340,7 @@ mod tests {
                 expected,
                 "media",
                 None,
+                None,
             )
             .await;
             assert_eq!(
@@ -347,6 +367,7 @@ mod tests {
             None,
             Some(6),
             "test file",
+            None,
             None,
         )
         .await;

@@ -286,6 +286,7 @@ pub async fn cache_media(
             last_emit: Instant::now(),
         };
         let mut response = response;
+        let priority = state.media_server.priority();
         match crate::infra::transfer::copy_response(
             &mut response,
             &mut file,
@@ -294,6 +295,7 @@ pub async fn cache_media(
             total,
             "media cache",
             Some(&mut progress),
+            Some(priority.as_ref()),
         )
         .await
         {

@@ -466,6 +466,125 @@ async fn ffmpeg_h264_encoder(
     ))
 }
 
+fn transcode_source_error(error: crate::infra::local_http::RemoteChunkError) -> AppError {
+    use crate::infra::local_http::{RemoteChunkError, RemoteOpenError};
+    match error {
+        RemoteChunkError::Open(RemoteOpenError::Timeout) => AppError::Timeout,
+        RemoteChunkError::Open(RemoteOpenError::Unavailable) => {
+            AppError::Network("the media provider is unavailable".into())
+        }
+        RemoteChunkError::Status(status) => {
+            AppError::Unavailable(format!("media source answered HTTP {}", status.as_u16()))
+        }
+        RemoteChunkError::Html => AppError::Unavailable(
+            "media source returned a web page instead of the file; the link may be private, expired or over quota"
+                .into(),
+        ),
+        RemoteChunkError::Quota => AppError::Unavailable(
+            "the media provider has exceeded its download quota for this file; try again later"
+                .into(),
+        ),
+        RemoteChunkError::Mismatch => {
+            AppError::Unavailable("media source returned a mismatched range".into())
+        }
+        RemoteChunkError::Body => AppError::Network("media source stream ended early".into()),
+    }
+}
+
+/// Download a remote provider file into the transcode staging directory using
+/// bounded HTTP ranges. Google Drive answers a request that spans the whole
+/// file with an HTML quota page even when bounded ranges still return media,
+/// so the transcoder must never ask for the whole file in one range.
+async fn download_remote_ranges(
+    source: std::sync::Arc<crate::infra::local_http::RemoteSource>,
+    destination: &Path,
+    max_bytes: u64,
+    chunk_bytes: u64,
+    token: Option<&CancellationToken>,
+    priority: Option<&crate::infra::streaming::PlaybackPriority>,
+    mut on_progress: impl FnMut(u64, u64),
+) -> AppResult<()> {
+    let size = source.size;
+    if size == 0 || size > max_bytes {
+        return Err(AppError::Validation(
+            "media source exceeds the transcode limit".into(),
+        ));
+    }
+    let chunk_bytes = chunk_bytes.max(1);
+    let file = tokio::fs::File::create(destination)
+        .await
+        .map_err(|error| AppError::Io(format!("could not create transcode source: {error}")))?;
+    let mut file = BufWriter::with_capacity(1024 * 1024, file);
+    let mut downloaded = 0u64;
+    while downloaded < size {
+        if token.is_some_and(|token| token.is_cancelled()) {
+            return Err(AppError::Cancelled);
+        }
+        let end = downloaded
+            .saturating_add(chunk_bytes)
+            .saturating_sub(1)
+            .min(size - 1);
+        let (bytes, _) =
+            crate::infra::local_http::read_remote_range(source.clone(), downloaded, end)
+                .await
+                .map_err(transcode_source_error)?;
+        if bytes.len() as u64 != end - downloaded + 1 {
+            return Err(AppError::Network(
+                "media source returned a short range".into(),
+            ));
+        }
+        file.write_all(&bytes)
+            .await
+            .map_err(|error| AppError::Io(format!("could not write transcode source: {error}")))?;
+        downloaded += bytes.len() as u64;
+        on_progress(downloaded, size);
+        if let Some(priority) = priority {
+            priority.background_yield().await;
+        }
+    }
+    file.flush()
+        .await
+        .map_err(|error| AppError::Io(format!("could not flush transcode source: {error}")))?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn download_remote_source(
+    app: &AppHandle,
+    request_id: &Option<String>,
+    state: &AppState,
+    media: crate::infra::providers::remote::RemoteMedia,
+    destination: &Path,
+    max_bytes: u64,
+    token: Option<&CancellationToken>,
+) -> AppResult<()> {
+    let source = std::sync::Arc::new(media.source(state.remote.client().clone()));
+    let priority = state.media_server.priority();
+    let mut last_emit = Instant::now();
+    download_remote_ranges(
+        source,
+        destination,
+        max_bytes,
+        crate::infra::local_http::REMOTE_CHUNK_BYTES,
+        token,
+        Some(priority.as_ref()),
+        |downloaded, total| {
+            if last_emit.elapsed() >= Duration::from_millis(150) || downloaded == total {
+                last_emit = Instant::now();
+                emit(
+                    app,
+                    request_id,
+                    "download",
+                    Some((downloaded as f64 / total as f64) * 100.0),
+                    Some(downloaded),
+                    Some(total),
+                );
+            }
+        },
+    )
+    .await
+}
+
 pub async fn transcode_media(
     app: &AppHandle,
     state: &AppState,
@@ -551,13 +670,22 @@ pub async fn transcode_media(
                 },
             )
             .await?;
+        } else if is_remote {
+            let media = state.remote.resolve(raw_url).await?;
+            download_remote_source(
+                app,
+                &request_id,
+                state,
+                media,
+                &source_path,
+                source_max_bytes,
+                token,
+            )
+            .await?;
         } else {
-            let (fetch_url, extra_headers, known_size) = if is_remote {
-                let media = state.remote.resolve(raw_url).await?;
-                (media.url.clone(), media.headers.clone(), Some(media.size))
-            } else {
-                (url.to_string(), Vec::new(), None)
-            };
+            let fetch_url = url.to_string();
+            let extra_headers: Vec<(String, String)> = Vec::new();
+            let known_size: Option<u64> = None;
             if known_size.is_some_and(|length| length > source_max_bytes) {
                 return Err(AppError::Validation(
                     "media source exceeds the transcode limit".into(),
@@ -625,6 +753,7 @@ pub async fn transcode_media(
                     last_emit: Instant::now(),
                 };
                 let mut response = response;
+                let priority = state.media_server.priority();
                 match crate::infra::transfer::copy_response(
                     &mut response,
                     &mut file,
@@ -633,6 +762,7 @@ pub async fn transcode_media(
                     total,
                     "transcode source",
                     Some(&mut progress),
+                    Some(priority.as_ref()),
                 )
                 .await?
                 {
@@ -880,5 +1010,119 @@ mod tests {
             select_h264_encoder("libx264", false, true),
             H264Encoder::Libx264
         );
+    }
+
+    struct DriveRangeResponder {
+        body: std::sync::Arc<Vec<u8>>,
+    }
+
+    impl wiremock::Respond for DriveRangeResponder {
+        fn respond(&self, request: &wiremock::Request) -> wiremock::ResponseTemplate {
+            use wiremock::ResponseTemplate;
+            let total = self.body.len() as u64;
+            let spec = request
+                .headers
+                .get("range")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.strip_prefix("bytes="))
+                .unwrap_or_default();
+            let (start, end) = spec.split_once('-').unwrap_or(("", ""));
+            if spec.is_empty() || end.is_empty() {
+                return ResponseTemplate::new(200)
+                    .insert_header("Content-Type", "text/html; charset=utf-8")
+                    .set_body_bytes(b"Google Drive - Quota exceeded".to_vec());
+            }
+            let start = start.parse::<u64>().unwrap_or(0);
+            let end = end.parse::<u64>().unwrap_or(total - 1).min(total - 1);
+            ResponseTemplate::new(206)
+                .insert_header("Content-Type", "video/mp4")
+                .insert_header("Content-Range", format!("bytes {start}-{end}/{total}"))
+                .set_body_bytes(self.body[start as usize..=end as usize].to_vec())
+        }
+    }
+
+    #[tokio::test]
+    async fn remote_transcode_reports_a_quota_page_clearly() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/file"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("Content-Type", "text/html; charset=utf-8")
+                    .set_body_bytes(
+                        b"<html><title>Google Drive - Quota exceeded</title>Too many users have viewed or downloaded this file recently.</html>".to_vec(),
+                    ),
+            )
+            .mount(&mock)
+            .await;
+        let source = std::sync::Arc::new(crate::infra::local_http::RemoteSource {
+            client: reqwest::Client::new(),
+            url: format!("{}/file", mock.uri()),
+            headers: Vec::new(),
+            size: 4096,
+            content_type: "video/mp4".into(),
+            etag: "\"quota-test\"".into(),
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let error = download_remote_ranges(
+            source,
+            &dir.path().join("source.bin"),
+            1024 * 1024,
+            1024,
+            None,
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap_err();
+        let message = error.to_string();
+        assert!(matches!(error, AppError::Unavailable(_)), "{message}");
+        assert!(message.contains("download quota"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn downloads_remote_transcode_source_in_bounded_ranges() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer};
+
+        let data: Vec<u8> = (0..10u8).map(|index| index * 7).collect();
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/file"))
+            .respond_with(DriveRangeResponder {
+                body: std::sync::Arc::new(data.clone()),
+            })
+            .mount(&mock)
+            .await;
+        let source = std::sync::Arc::new(crate::infra::local_http::RemoteSource {
+            client: reqwest::Client::new(),
+            url: format!("{}/file", mock.uri()),
+            headers: vec![("Referer".into(), "https://drive.google.com/".into())],
+            size: data.len() as u64,
+            content_type: "video/mp4".into(),
+            etag: "\"drive-test\"".into(),
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("source.bin");
+        download_remote_ranges(source, &destination, 1024, 4, None, None, |_, _| {})
+            .await
+            .unwrap();
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), data);
+        let requests = mock.received_requests().await.unwrap();
+        let ranges: Vec<String> = requests
+            .iter()
+            .filter_map(|request| {
+                request
+                    .headers
+                    .get("range")
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_string)
+            })
+            .collect();
+        assert_eq!(ranges, vec!["bytes=0-3", "bytes=4-7", "bytes=8-9"]);
+        assert!(ranges.iter().all(|range| range != "bytes=0-"));
     }
 }

@@ -206,6 +206,7 @@ mod tests {
                     Some(6),
                     "file",
                     None,
+                    None,
                 )
                 .await
                 .unwrap();
