@@ -51,7 +51,7 @@ describe("search page", () => {
           unavailable: false,
         },
       ],
-      creators: [],
+      creators: [{ id: "2", name: "Ada", service: "patreon" }],
       offset: 0,
       hasMore: false,
       query: "found",
@@ -59,6 +59,9 @@ describe("search page", () => {
     });
     wrapper(<SearchPage query="found" />);
     expect(await screen.findByText("Found post")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Creators (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Posts (1)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
     for (const name of ["Oldest", "Newest", "Relevance", "Creator A–Z"]) {
       expect(screen.getByRole("option", { name: name + " (loaded results)" })).toBeInTheDocument();
     }

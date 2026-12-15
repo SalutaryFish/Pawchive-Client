@@ -231,14 +231,6 @@ export function SearchPage({ query }: { query: string }) {
               spellCheck={false}
             />
           </div>
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            disabled={draft.trim().length < 3}
-          >
-            <SearchIcon className="h-4 w-4" /> Search
-          </Button>
         </form>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -354,8 +346,7 @@ export function SearchPage({ query }: { query: string }) {
           {content !== "posts" && creators.length > 0 ? (
             <section>
               <SectionHeader
-                eyebrow="Creators"
-                title="Creators matching your search"
+                eyebrow={`Creators (${creators.length})`}
                 action={
                   content !== "creators" ? (
                     <Button
@@ -402,13 +393,8 @@ export function SearchPage({ query }: { query: string }) {
           {content !== "creators" ? (
             <section>
               <SectionHeader
-                eyebrow="Posts"
-                title={`${posts.length} matching post${posts.length === 1 ? "" : "s"} loaded`}
-                description={
-                  limitations.length > 0
-                    ? limitations.join(" ")
-                    : "Scroll to load more results."
-                }
+                eyebrow={`Posts (${posts.length})`}
+                description={limitations.join(" ")}
               />
               {posts.length === 0 ? (
                 results.hasNextPage ? (

@@ -183,15 +183,16 @@ export function SectionHeader({
   description?: string;
   action?: ReactNode;
 }) {
+  const Eyebrow = title ? "p" : "h2";
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         {eyebrow ? (
-          <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-accent/80">
+          <Eyebrow className="mb-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-accent/80">
             {eyebrow}
-          </p>
+          </Eyebrow>
         ) : null}
-        <h2 className="text-lg font-semibold tracking-tight text-ink">{title}</h2>
+        {title && <h2 className="text-lg font-semibold tracking-tight text-ink">{title}</h2>}
         {description ? <p className="mt-1 text-xs text-muted">{description}</p> : null}
       </div>
       {action}

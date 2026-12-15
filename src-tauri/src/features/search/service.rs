@@ -115,13 +115,6 @@ impl SearchService {
                     .to_string(),
             );
         }
-        if sort == "relevance" {
-            limitations.push(
-                "The archive does not expose a relevance score; relevance is calculated locally from title, excerpt and creator matches."
-                    .to_string(),
-            );
-        }
-
         let creators = {
             let db = Arc::clone(&self.state.db);
             let q = query.clone();

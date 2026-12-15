@@ -28,7 +28,6 @@ export function CreatorsPage({ query = "" }: { query?: string }) {
   const [sort, setSort] = useState(savedCreatorsView.sort);
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
   const indexState = useAppStore((state) => state.indexState);
-  const indexCount = useAppStore((state) => state.indexCount);
   const ensureCreatorIndex = useAppStore((state) => state.ensureCreatorIndex);
   const cardSize = useAppStore((state) => state.settings.postCardSize);
   const blockedCreators = useAppStore(
@@ -84,12 +83,6 @@ export function CreatorsPage({ query = "" }: { query?: string }) {
     <div className="pb-10">
       <SectionHeader
         eyebrow="Creator directory"
-        title="Creators"
-        description={
-          indexCount > 0
-            ? `${shortNumber(indexCount)} creators indexed locally for instant search.`
-            : "The creator directory is being indexed in the background."
-        }
         action={
           <Button
             variant="ghost"
