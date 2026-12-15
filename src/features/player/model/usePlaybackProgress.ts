@@ -3,7 +3,6 @@ import type { QueueItem } from "../../../shared/types";
 import { api } from "../../../shared/api";
 import { useAppStore } from "../../../app/store";
 import { usePlayerStore } from "./store";
-import { saveUnfinished } from "./unfinished";
 import { cachedProgress, rememberProgress } from "./progress";
 
 /**
@@ -104,7 +103,6 @@ export function usePlaybackProgress({
       updatedAt: Math.floor(Date.now() / 1000),
     };
     rememberProgress(progress);
-    if (useAppStore.getState().settings.resumePlayback) saveUnfinished(item, position, progress.duration);
     void api.saveProgress(progress).catch(() => undefined);
   }, [item, loadedItemRef, progressKey, videoRef]);
 

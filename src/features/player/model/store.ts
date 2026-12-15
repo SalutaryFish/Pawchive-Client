@@ -100,7 +100,7 @@ function sameMediaSource(a: QueueItem, b: QueueItem): boolean {
   );
 }
 
-export function isStoredQueueItem(entry: unknown): entry is QueueItem {
+function isStoredQueueItem(entry: unknown): entry is QueueItem {
   if (!entry || typeof entry !== "object") return false;
   const item = entry as Partial<QueueItem>;
   return (
