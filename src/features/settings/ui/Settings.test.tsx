@@ -84,6 +84,21 @@ describe("settings", () => {
     vi.mocked(save).mockResolvedValue("/tmp/pawchive-settings.json");
   });
 
+  it("changes the download limit and persists the skip interval", async () => {
+    wrapper(<SettingsPage />);
+    const limit = screen.getByLabelText("Simultaneous downloads");
+    await waitFor(() => expect(limit).toHaveValue("2"));
+    fireEvent.change(limit, { target: { value: "4" } });
+    await waitFor(() => expect(limit).toHaveValue("4"));
+    expect(api.downloadConcurrency).toHaveBeenCalledWith(4);
+    const skip = screen.getByLabelText("Skip interval");
+    expect(skip).toHaveValue("10");
+    fireEvent.change(skip, { target: { value: "30" } });
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ skipSeconds: 30 }),
+    ));
+  });
+
   it("saves the tag visibility toggles", async () => {
     wrapper(<SettingsPage />);
 

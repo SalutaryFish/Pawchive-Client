@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { isEditableTarget } from "../../../shared/lib/format";
+import { skip } from "./skip";
 import { usePlayerStore } from "./store";
 
 /**
@@ -55,11 +56,11 @@ export function usePlayerKeyboard({
       switch (key) {
         case "arrowleft":
           event.preventDefault();
-          state.seek(Math.max(0, state.currentTime - 10));
+          skip(-1);
           break;
         case "arrowright":
           event.preventDefault();
-          state.seek(state.currentTime + 10);
+          skip(1);
           break;
         case "arrowup":
           event.preventDefault();

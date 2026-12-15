@@ -490,6 +490,18 @@ export function SettingsPage() {
                 ))}
               </select>
             </label>
+            <label className="flex items-center justify-between gap-3 py-1.5 text-xs font-medium text-ink">
+              Skip interval
+              <select
+                value={settings.skipSeconds}
+                onChange={(event) => void saveSettings({ skipSeconds: Number(event.target.value) })}
+                className="h-8 w-24 rounded-lg border border-line bg-base px-2 text-xs text-ink outline-none focus:border-accent/70"
+              >
+                {[5, 10, 15, 20, 30, 45, 60].map(seconds => (
+                  <option key={seconds} value={seconds}>{seconds}s</option>
+                ))}
+              </select>
+            </label>
             <Toggle
               compact
               checked={settings.autoplayNext}

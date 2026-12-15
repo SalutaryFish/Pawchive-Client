@@ -243,6 +243,7 @@ export interface AppSettings {
   sidebarVisible: boolean;
   volume: number;
   playbackSpeed: number;
+  skipSeconds: number;
   downloadDir: string;
   backgroundDownloads: boolean;
   notifyDownloadsComplete: boolean;

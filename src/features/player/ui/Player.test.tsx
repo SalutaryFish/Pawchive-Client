@@ -323,6 +323,36 @@ describe("player", () => {
     expect(video.currentTime).toBe(52);
   });
 
+  it("skips in the same video across compact, expanded and floating views", async () => {
+    const original = useAppStore.getState().settings;
+    const view = render(<Player />);
+    try {
+      const video = document.querySelector("video") as HTMLVideoElement;
+      await waitFor(() => expect(video.src).toBe(item.url));
+      fireEvent.loadedMetadata(video);
+      fireEvent.loadedData(video);
+      act(() => usePlayerStore.setState({ currentTime: 5, duration: 40 }));
+      fireEvent.click(screen.getByLabelText("Skip back 10 seconds"));
+      expect(video.currentTime).toBe(0);
+      fireEvent.click(screen.getByLabelText("Expand player"));
+      act(() => useAppStore.setState({ settings: { ...original, skipSeconds: 30 } }));
+      fireEvent.keyDown(window, { key: "ArrowRight" });
+      expect(video.currentTime).toBe(30);
+      fireEvent.click(screen.getByLabelText("Picture-in-picture"));
+      expect(screen.getByLabelText("Picture-in-picture controls")).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText("Skip forward 30 seconds"));
+      expect(video.currentTime).toBe(40);
+      fireEvent.click(screen.getByLabelText("Skip back 30 seconds"));
+      expect(video.currentTime).toBe(10);
+      fireEvent.click(screen.getByLabelText("Return to player bar"));
+      expect(screen.queryByLabelText("Picture-in-picture controls")).toBeNull();
+      expect(document.querySelector("video")).toBe(video);
+    } finally {
+      view.unmount();
+      useAppStore.setState({ settings: original });
+    }
+  });
+
   it("shows the playing video instead of the artwork in the mini player", async () => {
     const artworkItem: QueueItem = {
       ...item,

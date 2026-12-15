@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarVisible: true,
   volume: 1,
   playbackSpeed: 1,
+  skipSeconds: 10,
   downloadDir: "",
   backgroundDownloads: true,
   notifyDownloadsComplete: false,

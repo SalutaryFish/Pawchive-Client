@@ -114,14 +114,17 @@ platform using the smoke-test checklist in
 [PACKAGING.md](PACKAGING.md). Unsupported files should be opened in a dedicated
 media player.
 
-## Continue watching and picture-in-picture
+## Picture-in-picture
 
-When playback resume is enabled, Home shows unfinished audio and video after
-five seconds of progress. The final eight seconds count as finished. Only
-stable links with a known duration go on the shelf. A dismissal removes the
-card and preserves the saved position. Replaying the item can add it back.
+Expand a playing video and choose Picture-in-picture to float the video
+over Pawchive while browsing. The controls let you skip back, pause or play,
+skip ahead, expand the video or return to the player bar.
 
-For supported videos, expand the player and choose Picture-in-picture. The
-control uses the native webview presentation mode or standard browser API.
-It stays hidden when neither API is available. OS policy can still deny the
-request. The same video element and playback position are retained.
+Settings → Player → Skip interval changes both skip buttons and the expanded
+player’s left and right arrow shortcuts. The default is 10 seconds. The
+available intervals are 5, 10, 15, 20, 30, 45 and 60 seconds.
+
+System picture-in-picture appears when the webview supports native PiP.
+The system chooses which controls to show. During native PiP, Media Session
+seek and previous/next actions skip within the video. Previous/next actions
+resume queue navigation after exit.

@@ -43,7 +43,7 @@ fn check_size(bytes: usize) -> AppResult<()> {
 pub(crate) fn parse(contents: &str) -> AppResult<SettingsBundle> {
     check_size(contents.len())?;
     let contents = contents.trim_start_matches('\u{feff}');
-    let value = serde_json::from_str::<serde_json::Value>(contents).map_err(|error| {
+    let mut value = serde_json::from_str::<serde_json::Value>(contents).map_err(|error| {
         AppError::Validation(format!("could not read the settings backup: {error}"))
     })?;
     for (flag, collection) in [
@@ -58,6 +58,19 @@ pub(crate) fn parse(contents: &str) -> AppResult<SettingsBundle> {
             )));
         }
     }
+    // Version 1 predates the skip setting. Fill only this field, so that
+    // missing original fields are still rejected by the shape check.
+    if value.get("version").and_then(serde_json::Value::as_u64) == Some(1) {
+        if let Some(settings) = value
+            .get_mut("settings")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            settings
+                .entry("skipSeconds")
+                .or_insert_with(|| AppSettings::default().skip_seconds.into());
+        }
+        value["version"] = 2.into();
+    }
     validate_settings_shape(&value)?;
     let bundle = serde_json::from_value::<SettingsBundle>(value).map_err(|error| {
         AppError::Validation(format!("could not read the settings backup: {error}"))
@@ -68,8 +81,8 @@ pub(crate) fn parse(contents: &str) -> AppResult<SettingsBundle> {
 
 /// `AppSettings` has `#[serde(default)]` so old SQLite rows keep loading after
 /// a field is added. That is the wrong behavior for a backup: a hand-edited or
-/// truncated file with `settings: {}` would silently reset every setting. A v1
-/// backup must contain the complete settings object.
+/// truncated file with `settings: {}` would silently reset every setting.
+/// After migration every field must be present.
 fn validate_settings_shape(value: &serde_json::Value) -> AppResult<()> {
     let Some(settings) = value.get("settings").and_then(serde_json::Value::as_object) else {
         return Err(AppError::Validation(
@@ -188,6 +201,28 @@ mod tests {
             vec!["a".repeat(MAX_SETTINGS_BUNDLE_BYTES)];
         assert!(matches!(write(&path, &large), Err(AppError::Validation(_))));
         assert!(parse(&std::fs::read_to_string(path).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn accepts_legacy_skip_default_and_validates_new_intervals() {
+        let mut backup = serde_json::to_value(sample()).unwrap();
+        backup["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("skipSeconds");
+        assert!(parse(&backup.to_string()).is_err());
+        backup["version"] = 1.into();
+        let migrated = parse(&backup.to_string()).unwrap();
+        assert_eq!(migrated.version, 2);
+        assert_eq!(migrated.settings.skip_seconds, 10);
+        backup["version"] = 2.into();
+        backup["settings"]["skipSeconds"] = 30.into();
+        assert_eq!(
+            parse(&backup.to_string()).unwrap().settings.skip_seconds,
+            30
+        );
+        backup["settings"]["skipSeconds"] = 0.into();
+        assert!(parse(&backup.to_string()).is_err());
     }
 
     #[test]

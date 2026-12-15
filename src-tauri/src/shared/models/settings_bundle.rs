@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 /// Marker stored in exported settings backups. Import rejects other files so a
 /// random JSON document cannot partially overwrite the app settings.
 pub const SETTINGS_BUNDLE_FORMAT: &str = "pawchive-settings";
-pub const SETTINGS_BUNDLE_VERSION: u32 = 1;
+pub const SETTINGS_BUNDLE_VERSION: u32 = 2;
 /// Imports larger than this are rejected before parsing. A backup with 5,000
 /// creator filters is far below the limit.
 pub const MAX_SETTINGS_BUNDLE_BYTES: usize = 5 * 1024 * 1024;

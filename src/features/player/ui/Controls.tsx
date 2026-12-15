@@ -1,5 +1,8 @@
 import {
   PictureInPicture2,
+  PanelsTopLeft,
+  RotateCcw,
+  RotateCw,
   Expand,
   ListMusic,
   LoaderCircle,
@@ -15,6 +18,8 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { useAppStore } from "../../../app/store";
+import { skip } from "../model/skip";
 import { SPEEDS } from "../../../shared/lib/constants";
 import { cn, formatDuration } from "../../../shared/lib/format";
 import { isMobile } from "../../../shared/lib/platform";
@@ -129,6 +134,46 @@ function BufferingIndicator({
   );
 }
 
+function SkipButton({ direction, compact = false }: { direction: -1 | 1; compact?: boolean }) {
+  const seconds = useAppStore(state => state.settings.skipSeconds);
+  const Icon = direction < 0 ? RotateCcw : RotateCw;
+  const label = `Skip ${direction < 0 ? "back" : "forward"} ${seconds} seconds`;
+  return (
+    <button
+      type="button" aria-label={label} title={label} onClick={() => skip(direction)}
+      className={cn(
+        "relative grid shrink-0 place-items-center rounded-lg text-white/80 hover:bg-white/10 hover:text-white",
+        compact ? "h-7 w-7" : "h-9 w-9",
+      )}
+    >
+      <Icon aria-hidden="true" strokeWidth={1.6} className={compact ? "h-5 w-5" : "h-6 w-6"} />
+      <span aria-hidden="true" className={cn("absolute font-bold", compact ? "text-[8px]" : "text-[9px]")}>
+        {seconds}
+      </span>
+    </button>
+  );
+}
+
+export function PictureControls({ playing, onTogglePlayback, onExpand, onClose }: {
+  playing: boolean;
+  onTogglePlayback: () => void;
+  onExpand: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div role="group" aria-label="Picture-in-picture controls"
+      className="absolute inset-x-0 bottom-0 z-30 flex items-center justify-between bg-gradient-to-t from-black/95 to-transparent px-2 pb-1 pt-4">
+      <IconButton label="Expand player" icon={Expand} onClick={onExpand} />
+      <div className="flex items-center gap-1">
+        <SkipButton direction={-1} />
+        <IconButton label={playing ? "Pause" : "Play"} icon={playing ? Pause : Play} onClick={onTogglePlayback} />
+        <SkipButton direction={1} />
+      </div>
+      <IconButton label="Return to player bar" icon={X} onClick={onClose} />
+    </div>
+  );
+}
+
 export function CompactControls({
   currentTime,
   duration,
@@ -173,31 +218,35 @@ export function CompactControls({
         onSeek={onSeek}
         compact
       />
-      <div className="flex items-center gap-1.5">
-        <IconButton
-          label="Previous"
-          icon={SkipBack}
-          size="sm"
-          onClick={onPrevious}
-        />
-        <button
-          type="button"
-          onClick={onTogglePlayback}
-          aria-label={playing ? "Pause" : "Play"}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-[#151021] transition hover:brightness-110"
-        >
-          {playing ? (
-            <Pause className="h-3.5 w-3.5" fill="currentColor" />
-          ) : (
-            <Play className="h-3.5 w-3.5" fill="currentColor" />
-          )}
-        </button>
-        <IconButton
-          label="Next"
-          icon={SkipForward}
-          size="sm"
-          onClick={onNext}
-        />
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1">
+          <IconButton
+            label="Previous"
+            icon={SkipBack}
+            size="sm"
+            onClick={onPrevious}
+          />
+          <SkipButton direction={-1} compact />
+          <button
+            type="button"
+            onClick={onTogglePlayback}
+            aria-label={playing ? "Pause" : "Play"}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-[#151021] transition hover:brightness-110"
+          >
+            {playing ? (
+              <Pause className="h-3.5 w-3.5" fill="currentColor" />
+            ) : (
+              <Play className="h-3.5 w-3.5" fill="currentColor" />
+            )}
+          </button>
+          <SkipButton direction={1} compact />
+          <IconButton
+            label="Next"
+            icon={SkipForward}
+            size="sm"
+            onClick={onNext}
+          />
+        </div>
         <span className="player-time ml-1 flex items-center gap-1 whitespace-nowrap text-[10px] tabular-nums text-white/55">
           <span>
             {formatDuration(currentTime)} / {formatDuration(duration)}
@@ -261,6 +310,7 @@ export function ExpandedControls({
   onToggleQueue,
   onAddToPlaylist,
   fullscreen,
+  onFloat,
   onTogglePicture,
   onToggleFullscreen,
   onOpenPost,
@@ -288,6 +338,7 @@ export function ExpandedControls({
   onToggleQueue: () => void;
   onAddToPlaylist: () => void;
   fullscreen: boolean;
+  onFloat?: () => void;
   onTogglePicture?: () => void;
   onToggleFullscreen: () => void;
   onOpenPost: () => void;
@@ -336,8 +387,11 @@ export function ExpandedControls({
             className="text-white/70 hover:bg-white/10 hover:text-white"
             onClick={onToggleQueue}
           />
+          {onFloat && (
+            <IconButton label="Picture-in-picture" icon={PictureInPicture2} size="sm" onClick={onFloat} />
+          )}
           {onTogglePicture && (
-            <IconButton label="Picture-in-picture" icon={PictureInPicture2}
+            <IconButton label="System picture-in-picture" icon={PanelsTopLeft}
               size="sm" onClick={onTogglePicture} />
           )}
           {!isMobile ? (
@@ -352,7 +406,7 @@ export function ExpandedControls({
         </div>
       </div>
       <div className="mt-2 space-y-2">
-        <div className="relative flex items-center justify-center gap-5 py-0.5">
+        <div className="relative flex items-center justify-start gap-1 py-0.5 min-[420px]:justify-center min-[500px]:gap-4">
           <IconButton
             label="Previous"
             icon={SkipBack}
@@ -360,6 +414,7 @@ export function ExpandedControls({
             className="text-white/80 hover:bg-white/10 hover:text-white"
             onClick={onPrevious}
           />
+          <SkipButton direction={-1} />
           <button
             type="button"
             onClick={onTogglePlayback}
@@ -372,6 +427,7 @@ export function ExpandedControls({
               <Play className="h-5 w-5" fill="currentColor" />
             )}
           </button>
+          <SkipButton direction={1} />
           <IconButton
             label="Next"
             icon={SkipForward}

@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueueItem } from "../../../shared/types";
+import { useAppStore } from "../../../app/store";
 import { useMediaSession } from "./useMediaSession";
 import { usePlayerStore } from "./store";
 
@@ -91,6 +92,32 @@ describe("media session controls", () => {
 
     unmount();
     expect(handlers.get("nexttrack")).toBeNull();
+  });
+
+  it("uses the configured skip in system PiP and restores queue actions on exit", () => {
+    const settings = useAppStore.getState().settings;
+    const video = Object.assign(document.createElement("video"), {
+      webkitPresentationMode: "picture-in-picture",
+    });
+    const ref = { current: video };
+    renderHook(() => useMediaSession(item, ref));
+    try {
+      useAppStore.setState({ settings: { ...settings, skipSeconds: 15 } });
+      handlers.get("nexttrack")?.({ action: "nexttrack" });
+      expect(usePlayerStore.getState().currentTime).toBe(65);
+      handlers.get("seekbackward")?.({ action: "seekbackward", seekOffset: 10 });
+      expect(usePlayerStore.getState().currentTime).toBe(50);
+      handlers.get("previoustrack")?.({ action: "previoustrack" });
+      expect(usePlayerStore.getState().currentTime).toBe(35);
+      expect(usePlayerStore.getState().currentId).toBe(item.id);
+      video.webkitPresentationMode = "inline";
+      handlers.get("seekforward")?.({ action: "seekforward", seekOffset: 5 });
+      expect(usePlayerStore.getState().currentTime).toBe(40);
+      handlers.get("nexttrack")?.({ action: "nexttrack" });
+      expect(usePlayerStore.getState().currentId).toBe(nextItem.id);
+    } finally {
+      useAppStore.setState({ settings });
+    }
   });
 
   it("updates the OS playback state", () => {

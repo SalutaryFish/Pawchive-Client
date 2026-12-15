@@ -38,6 +38,7 @@ pub struct AppSettings {
     pub sidebar_visible: bool,
     pub volume: f64,
     pub playback_speed: f64,
+    pub skip_seconds: u8,
     pub download_dir: String,
     /// Keep downloads running while the mobile app is backgrounded.
     pub background_downloads: bool,
@@ -95,6 +96,7 @@ impl Default for AppSettings {
             sidebar_visible: true,
             volume: 1.0,
             playback_speed: 1.0,
+            skip_seconds: 10,
             download_dir: String::new(),
             background_downloads: true,
             notify_downloads_complete: false,
@@ -160,6 +162,9 @@ impl AppSettings {
             return Err(AppError::Validation(
                 "playback speed is out of range".into(),
             ));
+        }
+        if !matches!(self.skip_seconds, 5 | 10 | 15 | 20 | 30 | 45 | 60) {
+            return Err(AppError::Validation("invalid skip interval".into()));
         }
         if !matches!(self.post_card_size.as_str(), "small" | "medium" | "large") {
             return Err(AppError::Validation("invalid post card size".into()));

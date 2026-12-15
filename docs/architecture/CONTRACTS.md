@@ -76,26 +76,26 @@ current device's `downloadDir`. `restore_favorite_creators` replaces the local
 account. Importing still goes through `save_settings` and the frontend filter
 helpers.
 
-The JSON envelope is `format: "pawchive-settings"`, `version: 1`, `exportedAt`,
+The JSON envelope is `format: "pawchive-settings"`, `version: 2`, `exportedAt`,
 `appVersion`, `settings`, `creatorFilters` keyed by `<service>:<creatorId>`,
 and `favorites` as a newest-first list of
 `{ service, creatorId, name, publicId, addedAt }`. Backups never contain
 provider passwords, the account session, media cache entries or the download
 folder path. Reject unknown formats, newer versions and files over 5 MB. The
 default limits are 5,000 creator filters, 5,000 favorite creators and 100
-keywords per filter. Duplicate favorite creators are rejected. A v1 `settings`
-object must contain every `AppSettings` field; incomplete files are rejected
-instead of resetting the missing settings to defaults. Adding a field to
+keywords per filter. Duplicate favorite creators are rejected. Version 2 adds
+`skipSeconds`. The importer fills in 10 seconds for a missing interval in
+version 1. After migration, every `AppSettings` field is required. Adding a field to
 `AppSettings` requires a bundle version bump and a migration. The optional
 `favorites` list keeps older v1 backups compatible.
 
-Version 1 exports may include Boolean flags `creatorFiltersIncluded` and
+Exports may include Boolean flags `creatorFiltersIncluded` and
 `favoritesIncluded`. An included collection must be present. A false flag
 requires an empty collection. For legacy files without flags, restore only
 nonempty collections. An explicitly included empty collection may clear local
 data only when the user enables its separate, initially off switch.
 
-The optional v1 `library` section is exported only when `librarySchedules`
+The optional `library` section is exported only when `librarySchedules`
 is supplied, including an empty array. Omission preserves legacy behavior.
 The section contains playlist metadata and ordered items, resume positions,
 completed download metadata relative to the download root, and schedule
@@ -140,10 +140,6 @@ remounts, the fixed search route key and scroll restoration.
 
 ## Browser storage
 
-- `pawchive-unfinished-v1` holds at most 20 unfinished audio and video
-  entries for 180 days when playback resume is enabled. It excludes URLs
-  with queries, fragments or credentials. Dismissing a card preserves the
-  underlying playback position.
 - `pawchive-favorite-update:<service>:<id>` stores an archive update timestamp
   for a favorite. A newer timestamp prompts a visible card to check the
   newest page. A newer post earns the New posts badge. Opening the posts tab

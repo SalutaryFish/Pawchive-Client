@@ -1,4 +1,6 @@
-import { useEffect } from "react";
+import { isInPicture } from "./picture";
+import { skip } from "./skip";
+import { useEffect, type RefObject } from "react";
 import type { QueueItem } from "../../../shared/types";
 import { usePlayerStore } from "./store";
 
@@ -38,7 +40,10 @@ function unregister(action: MediaSessionAction): void {
  * The transport handlers use the store directly so they keep working while the
  * player is collapsed or the route changes.
  */
-export function useMediaSession(item: QueueItem | null | undefined) {
+export function useMediaSession(
+  item: QueueItem | null | undefined,
+  videoRef?: RefObject<HTMLVideoElement | null>,
+) {
   const playing = usePlayerStore((state) => state.playing);
 
   useEffect(() => {
@@ -50,20 +55,16 @@ export function useMediaSession(item: QueueItem | null | undefined) {
 
     add("play", () => usePlayerStore.getState().setPlaying(true));
     add("pause", () => usePlayerStore.getState().setPlaying(false));
-    add("previoustrack", () => usePlayerStore.getState().previous());
-    add("nexttrack", () => usePlayerStore.getState().next());
+    // Some system PiP windows only offer previous/next transport buttons.
+    const inPicture = () => isInPicture(videoRef?.current);
+    add("previoustrack", () => inPicture() ? skip(-1) : usePlayerStore.getState().previous());
+    add("nexttrack", () => inPicture() ? skip(1) : usePlayerStore.getState().next());
     add("stop", () => {
       window.dispatchEvent(new Event("pawchive:save-progress"));
       usePlayerStore.getState().clear();
     });
-    add("seekbackward", (details) => {
-      const state = usePlayerStore.getState();
-      state.seek(Math.max(0, state.currentTime - (details.seekOffset ?? 10)));
-    });
-    add("seekforward", (details) => {
-      const state = usePlayerStore.getState();
-      state.seek(state.currentTime + (details.seekOffset ?? 10));
-    });
+    add("seekbackward", details => skip(-1, inPicture() ? undefined : details.seekOffset));
+    add("seekforward", details => skip(1, inPicture() ? undefined : details.seekOffset));
     add("seekto", (details) => {
       if (details.seekTime !== undefined && details.seekTime !== null) {
         usePlayerStore.getState().seek(details.seekTime);
@@ -73,7 +74,7 @@ export function useMediaSession(item: QueueItem | null | undefined) {
     return () => {
       for (const action of registered) unregister(action);
     };
-  }, []);
+  }, [videoRef]);
 
   useEffect(() => {
     if (!hasMediaSession()) return;
