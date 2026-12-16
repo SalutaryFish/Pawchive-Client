@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../../shared/api";
 import { cn, formatBytes, MEDIA_PROVIDER_LABELS } from "../../../shared/lib/format";
 import { needsMediaResolution } from "../../player/model/queue";
+import { usePlayerStore } from "../../player/model/store";
 import type { Attachment } from "../../../shared/types";
 
 const CACHE_LIMIT = 512;
@@ -72,6 +73,7 @@ export function AttachmentMeta({
   attachment: Attachment;
   className?: string;
 }) {
+  const deferProbe = usePlayerStore((state) => attachment.kind === "video" && state.playing);
   const [size, setSize] = useState<number | null>(null);
   const [resolution, setResolution] = useState<{
     width: number;
@@ -115,6 +117,8 @@ export function AttachmentMeta({
       setResolution(cached);
       return;
     }
+    // Hidden metadata decoders can each open a cloud stream of their own.
+    if (deferProbe) return;
     const load =
       attachment.kind === "video"
         ? (async () => {
@@ -146,6 +150,7 @@ export function AttachmentMeta({
     attachment.thumbnailUrl,
     attachment.unavailable,
     attachment.url,
+    deferProbe,
   ]);
 
   const parts: string[] = [MEDIA_PROVIDER_LABELS[attachment.provider]];

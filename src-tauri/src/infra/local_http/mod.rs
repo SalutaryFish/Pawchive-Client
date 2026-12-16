@@ -32,6 +32,10 @@ const REQUEST_HEADER_TIMEOUT: Duration = Duration::from_secs(20);
 /// webview asks for everything at once.
 pub(crate) const REMOTE_CHUNK_BYTES: u64 = 16 * 1024 * 1024;
 
+/// Give the decoder a head start before later ranges compete for bandwidth.
+/// The first range streams immediately, including tiny metadata requests.
+const STARTUP_BYTES: u64 = MIB / 2;
+
 /// An external provider stream proxied through the loopback server. Proxying
 /// gives the webview a stable HTTPS-free localhost URL with Range support even
 /// when the provider requires cookies, a specific user agent or redirects.
@@ -691,6 +695,7 @@ async fn serve_mega(
     // expired link or MEGA error still produces a real HTTP error instead of a
     // truncated 200. Following ranges are prefetched in parallel while this
     // one is delivered.
+    let _lease = (has_body && is_media_stream(content_type)).then(|| priority.begin());
     let mut reader = if has_body {
         let first_end = chunk_end(prepared.end, prepared.start, chunk);
         match stream.open(prepared.start, first_end).await {
@@ -718,7 +723,6 @@ async fn serve_mega(
     let Some(reader) = reader.as_mut() else {
         return Ok(());
     };
-    let _lease = is_media_stream(content_type).then(|| priority.begin());
 
     let first_len = prepared.body_length.min(chunk);
     let mut controller = BandwidthController::new();
@@ -726,21 +730,6 @@ async fn serve_mega(
     let mut pending = VecDeque::new();
     let mut schedule_cursor = prepared.start.saturating_add(first_len);
     let mut unscheduled = prepared.body_length.saturating_sub(first_len);
-
-    // Fill the read-ahead window before the loop so the next ranges are
-    // already in flight while the first range is being written to the player.
-    top_up_chunks(
-        &mut pending,
-        &mut window,
-        &controller,
-        tuning,
-        chunk,
-        prepared.end,
-        &mut schedule_cursor,
-        &mut unscheduled,
-        &stream,
-        read_mega_range,
-    );
 
     let first_began = Instant::now();
     let mut first_written = 0u64;
@@ -751,7 +740,22 @@ async fn serve_mega(
                     abort_pending(&mut pending);
                     return Err(error);
                 }
+                let before = first_written;
                 first_written += data.len() as u64;
+                if before < STARTUP_BYTES && first_written >= STARTUP_BYTES {
+                    top_up_chunks(
+                        &mut pending,
+                        &mut window,
+                        &controller,
+                        tuning,
+                        chunk,
+                        prepared.end,
+                        &mut schedule_cursor,
+                        &mut unscheduled,
+                        &stream,
+                        read_mega_range,
+                    );
+                }
             }
             Ok(None) => break,
             Err(error) => {
@@ -822,6 +826,7 @@ async fn serve_proton(
     // Open the pinned revision before writing headers so an expired share is
     // reported as a real HTTP error instead of a truncated 200.
     let has_body = method == "GET" && body_length > 0;
+    let _lease = (has_body && is_media_stream(content_type)).then(|| priority.begin());
     let reader = if has_body {
         match stream.reader().await {
             Ok(reader) => Some(reader),
@@ -852,7 +857,6 @@ async fn serve_proton(
     let Some(reader) = reader else {
         return Ok(());
     };
-    let _lease = is_media_stream(content_type).then(|| priority.begin());
 
     // Read whole Proton blocks. `RevisionReader::read_at` decrypts every block
     // that overlaps the requested range but does not cache them, so asking for
@@ -868,7 +872,8 @@ async fn serve_proton(
         total = total.saturating_add(*size);
         offsets.push(total);
     }
-    let block_count = offsets.len().saturating_sub(1);
+    // A short seek must not pull in later blocks outside the requested range.
+    let block_count = offsets[..block_sizes.len()].partition_point(|&offset| offset <= end);
     let mut next_block = 0usize;
     while next_block < block_count && offsets[next_block + 1] <= start {
         next_block += 1;
@@ -887,7 +892,12 @@ async fn serve_proton(
     let mut first_group = true;
 
     while cursor < stream_end {
-        let target = controller.target_inflight(tuning.max_inflight);
+        // Give the first block exclusive use of the SDK's decryption slots.
+        let target = if first_group {
+            1
+        } else {
+            controller.target_inflight(tuning.max_inflight)
+        };
         while next_block < block_count {
             let group_start = offsets[next_block];
             if group_start >= stream_end {
@@ -1129,18 +1139,19 @@ pub(crate) async fn read_remote_range(
     if status != reqwest::StatusCode::PARTIAL_CONTENT {
         return Err(RemoteChunkError::Status(status));
     }
-    if upstream_range_start(&response, length, start, end).is_none() {
-        return Err(RemoteChunkError::Mismatch);
-    }
+    let upstream_start =
+        upstream_range_start(&response, length, start, end).ok_or(RemoteChunkError::Mismatch)?;
+    let mut skip = start - upstream_start;
     let expected = end.saturating_sub(start).saturating_add(1);
     let mut bytes = Vec::with_capacity(expected.min(32 * MIB) as usize);
-    while bytes.len() as u64 <= expected {
+    while (bytes.len() as u64) < expected {
         match tokio::time::timeout(Duration::from_secs(60), response.chunk()).await {
             Ok(Ok(Some(chunk))) => {
-                bytes.extend_from_slice(&chunk);
-                if bytes.len() as u64 >= expected {
-                    break;
-                }
+                let offset = skip.min(chunk.len() as u64);
+                skip -= offset;
+                let available = &chunk[offset as usize..];
+                let take = available.len().min(expected as usize - bytes.len());
+                bytes.extend_from_slice(&available[..take]);
             }
             Ok(Ok(None)) => break,
             Ok(Err(_)) | Err(_) => return Err(RemoteChunkError::Body),
@@ -1199,6 +1210,7 @@ async fn serve_remote(
         .await;
     }
 
+    let _lease = is_media_stream(&source.content_type).then(|| priority.begin());
     let tuning = StreamingTuning::current();
     // Keep every upstream request bounded (desktop matches REMOTE_CHUNK_BYTES).
     let chunk = tuning.chunk_bytes.min(REMOTE_CHUNK_BYTES);
@@ -1307,9 +1319,8 @@ async fn serve_remote(
     )
     .await?;
 
-    let _lease = is_media_stream(&source.content_type).then(|| priority.begin());
     if !chunked {
-        return stream_remote_body(&mut socket, response, start, body_length)
+        return stream_remote_body(&mut socket, response, start, body_length, || {})
             .await
             .map(|_| ());
     }
@@ -1321,29 +1332,29 @@ async fn serve_remote(
     let mut schedule_cursor = start.saturating_add(first_len);
     let mut unscheduled = body_length.saturating_sub(first_len);
 
-    // Put the following bounded ranges in flight before streaming the first
-    // one, so provider round trips overlap with delivery to the webview.
-    top_up_chunks(
-        &mut pending,
-        &mut window,
-        &controller,
-        tuning,
-        chunk,
-        end,
-        &mut schedule_cursor,
-        &mut unscheduled,
-        &source,
-        read_remote_range,
-    );
-
     let first_began = Instant::now();
     let first_written = stream_remote_body(
         &mut socket,
         response,
         start.saturating_sub(upstream_start),
         first_len,
+        || {
+            top_up_chunks(
+                &mut pending,
+                &mut window,
+                &controller,
+                tuning,
+                chunk,
+                end,
+                &mut schedule_cursor,
+                &mut unscheduled,
+                &source,
+                read_remote_range,
+            )
+        },
     )
-    .await?;
+    .await
+    .inspect_err(|_| abort_pending(&mut pending))?;
     if first_written > 0 {
         controller.observe_playback(first_written, first_began.elapsed());
     }
@@ -1373,7 +1384,9 @@ async fn stream_remote_body(
     mut response: reqwest::Response,
     mut skip: u64,
     mut remaining: u64,
+    on_startup: impl FnOnce(),
 ) -> std::io::Result<u64> {
+    let mut on_startup = Some(on_startup);
     let requested = remaining;
     while remaining > 0 {
         let chunk = match tokio::time::timeout(Duration::from_secs(60), response.chunk()).await {
@@ -1407,6 +1420,11 @@ async fn stream_remote_body(
         let take = available.len().min(remaining as usize);
         socket.write_all(&available[..take]).await?;
         remaining -= take as u64;
+        if requested - remaining >= STARTUP_BYTES {
+            if let Some(start_prefetch) = on_startup.take() {
+                start_prefetch();
+            }
+        }
         if take < available.len() {
             break;
         }
@@ -1888,6 +1906,82 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::PARTIAL_CONTENT);
         assert_eq!(response.bytes().await.unwrap().as_ref(), b"2345");
+    }
+
+    #[tokio::test]
+    async fn prioritizes_startup_before_opening_following_ranges() {
+        let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = LocalMediaServer::start().unwrap();
+        let total = StreamingTuning::current().chunk_bytes + 1024;
+        let url = server.register_remote(RemoteSource {
+            client: reqwest::Client::new(),
+            url: format!("http://{}/file", origin.local_addr().unwrap()),
+            headers: Vec::new(),
+            size: total,
+            content_type: "video/mp4".into(),
+            etag: "\"startup\"".into(),
+        });
+        let request = tokio::spawn(reqwest::get(url));
+        let (mut first, _) = tokio::time::timeout(Duration::from_secs(5), origin.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        read_request(&mut first).await.unwrap().unwrap();
+        let chunk = StreamingTuning::current().chunk_bytes;
+        write_media_headers(
+            &mut first,
+            "206 Partial Content",
+            "video/mp4",
+            chunk,
+            "\"startup\"",
+            Some((0, chunk - 1, total)),
+        )
+        .await
+        .unwrap();
+        first.write_all(b"ready").await.unwrap();
+        let mut response = request.await.unwrap().unwrap();
+        assert_eq!(response.chunk().await.unwrap().unwrap().as_ref(), b"ready");
+        // Hold back the rest of the first range, as on a slow connection.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), origin.accept())
+                .await
+                .is_err()
+        );
+        first.write_all(&vec![0; 512 * 1024]).await.unwrap();
+        let (mut second, _) = tokio::time::timeout(Duration::from_secs(5), origin.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let request = read_request(&mut second).await.unwrap().unwrap();
+        assert!(request.contains(&format!("bytes={chunk}-")));
+    }
+
+    #[tokio::test]
+    async fn aligns_prefetched_bytes_when_the_provider_rounds_the_range_outwards() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(206)
+                    .insert_header("Content-Range", "bytes 0-9/10")
+                    .set_body_bytes(b"0123456789".to_vec()),
+            )
+            .mount(&mock)
+            .await;
+        let source = Arc::new(RemoteSource {
+            client: reqwest::Client::new(),
+            url: mock.uri(),
+            headers: Vec::new(),
+            size: 10,
+            content_type: "video/mp4".into(),
+            etag: "\"range\"".into(),
+        });
+        let (bytes, _) = read_remote_range(source, 2, 5)
+            .await
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(bytes, b"2345");
     }
 
     #[tokio::test]

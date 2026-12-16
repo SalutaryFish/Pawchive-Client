@@ -86,6 +86,30 @@ long mobile lists remains an area for improvement.
 4. The API cache is bounded (512 entries, 64 MB by default) and uses short
    TTLs (45–300 seconds) depending on the endpoint.
 
+### Cloud playback startup
+
+The player streams the first bytes immediately. MEGA and HTTP range sources
+start fetching later ranges after delivering 512 KiB. Proton Drive reads the
+first encrypted block on its own, then groups the remaining requested blocks.
+Post details defer uncached video dimension checks during playback and
+resume them on pause. Previously measured dimensions stay visible.
+
+For a cold start, record time from Play to the first displayed frame, then
+count stalls in the first minute. Repeat with an active download and after
+seeking. Compare the same original file and bitrate on each device.
+
+In a local simulation, five alternating runs of the HTTP proxy before and
+after this change took a median 411 ms and 212 ms respectively to deliver
+the first 512 KiB. The simulated origin served a 48 MiB file with a 50 ms
+delay per request and shared one 32 KiB write every 8 ms across requests.
+These timings exclude provider resolution, decryption and video decoding.
+
+With the same network simulation and a generated 36 MiB 1080p H.264 MP4
+with metadata at the front, the median time to run FFmpeg through one
+decoded frame fell from 171 ms to 152 ms over five alternating runs per
+version. This includes launching FFmpeg. The system webview and live cloud
+providers can have different startup costs.
+
 ### Media Range support
 
 The file host supports byte ranges. Verify a media URL with:

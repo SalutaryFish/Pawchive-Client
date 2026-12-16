@@ -28,6 +28,12 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Give cloud playback priority over background video dimension checks and
+  later parts of the file while the first bytes arrive.
+- Keep playback and conversion aligned when a cloud provider returns a
+  wider byte range than requested.
+- Limit Google Drive download confirmation forms to Drive hosts and respect
+  cookie scope on subsequent requests.
 - Remove the “loaded results” suffix from the post sort options.
 - Stream and transcode large Google Drive files in bounded ranges so the
   provider's quota page no longer replaces the media or drops playback into a

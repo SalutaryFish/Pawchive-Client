@@ -1,4 +1,5 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
+import { usePlayerStore } from "../../player/model/store";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../../../shared/api";
 import type { Attachment } from "../../../shared/types";
@@ -14,6 +15,25 @@ const attachment: Attachment = {
 };
 
 describe("attachment dimensions", () => {
+  it("releases background video probes during playback and resumes them on pause", () => {
+    const create = vi.spyOn(document, "createElement");
+    const videos = () => create.mock.results.map(({ value }) => value)
+      .filter((value) => value instanceof HTMLVideoElement);
+    try {
+      render(<AttachmentMeta attachment={attachment} />);
+      const first = videos()[0];
+      expect(first.src).toBe(attachment.url);
+      act(() => usePlayerStore.getState().setPlaying(true));
+      expect(first.hasAttribute("src")).toBe(false);
+      expect(videos()).toHaveLength(1);
+      act(() => usePlayerStore.getState().setPlaying(false));
+      expect(videos()[1].src).toBe(attachment.url);
+    } finally {
+      act(() => usePlayerStore.getState().setPlaying(false));
+      create.mockRestore();
+    }
+  });
+
   it("skips unavailable media", () => {
     render(<AttachmentMeta attachment={{ ...attachment, unavailable: true, kind: "image" }} />);
     expect(api.getImageDimensions).not.toHaveBeenCalled();
