@@ -63,7 +63,7 @@ describe("search page", () => {
     expect(screen.getByRole("heading", { name: "Posts (1)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
     for (const name of ["Oldest", "Newest", "Relevance", "Creator A–Z"]) {
-      expect(screen.getByRole("option", { name: name + " (loaded results)" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name })).toBeInTheDocument();
     }
     expect(api.searchAll).toHaveBeenCalledWith(
       expect.objectContaining({ query: "found", offset: 0 }),

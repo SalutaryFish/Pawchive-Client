@@ -28,6 +28,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Remove the “loaded results” suffix from the post sort options.
 - Stream and transcode large Google Drive files in bounded ranges so the
   provider's quota page no longer replaces the media or drops playback into a
   whole-file request.

@@ -290,10 +290,10 @@ export function SearchPage({ query }: { query: string }) {
                 aria-label="Sort posts"
                 className="ml-auto h-8 rounded-lg border border-line/70 bg-base/55 px-2 text-[11px] text-ink outline-none"
               >
-                <option value="relevance">Relevance (loaded results)</option>
-                <option value="newest">Newest (loaded results)</option>
-                <option value="oldest">Oldest (loaded results)</option>
-                <option value="creator">Creator A–Z (loaded results)</option>
+                <option value="relevance">Relevance</option>
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="creator">Creator A–Z</option>
               </select>
             </>
           ) : (
