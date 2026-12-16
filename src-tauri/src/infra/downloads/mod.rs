@@ -1,4 +1,6 @@
 mod background;
+#[cfg(target_os = "ios")]
+pub(crate) use background::resume_background;
 mod gate;
 pub(crate) use gate::DownloadGate;
 mod paths;

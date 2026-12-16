@@ -233,7 +233,9 @@ Changing any shape requires an explicit migration.
   discard the relevant staged bytes. Completed files survive a list clear.
 - Mobile background downloads: while the download map is non-empty, Android
   runs a `dataSync` foreground service with a quiet notification and iOS holds
-  a `UIApplication` background task. iOS still limits total background time.
+  a `UIApplication` background task. Both release their resources on timeout
+  and wait for foreground resume before requesting a new window for active
+  transfers. See [background downloads](../BACKGROUND_DOWNLOADS.md).
   `backgroundDownloads` and `notifyDownloadsComplete` control this behavior.
   Completion notifications require system notification permission on mobile.
 - `open_external` routes through the opener plugin, which uses the system

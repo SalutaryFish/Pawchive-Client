@@ -203,7 +203,9 @@ Platform-specific behavior:
   three compact toasts are visible at once.
 - Downloads keep running while iOS grants background execution time. iOS may
   suspend long transfers after that window; interrupted downloads are marked
-  failed on the next launch. The background option can be disabled in Settings.
+  failed on the next launch. Pawchive ends an expired task immediately and
+  can request another window on resume. See [background limits and recovery](BACKGROUND_DOWNLOADS.md).
+  The background option can be disabled in Settings.
   Overdue schedules are checked on resume. A schedule cannot start a closed app.
 - Completion notifications ask for system notification permission when enabled
   in Settings.

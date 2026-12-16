@@ -79,12 +79,12 @@ fn notify(app: &AppHandle, completed: u64, failed: u64) {
 
 #[cfg(target_os = "ios")]
 fn begin(app: &AppHandle) {
-    ios::begin(app);
+    ios::refresh(app, false);
 }
 
 #[cfg(target_os = "ios")]
 fn end(app: &AppHandle) {
-    ios::end(app);
+    ios::refresh(app, false);
 }
 
 #[cfg(target_os = "android")]
@@ -103,53 +103,87 @@ fn begin(_app: &AppHandle) {}
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn end(_app: &AppHandle) {}
 
-#[cfg(target_os = "ios")]
-mod ios {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use tauri::AppHandle;
+#[cfg(any(target_os = "ios", test))]
+#[derive(Default)]
+struct BackgroundWindow {
+    id: Option<usize>,
+    expired: bool,
+}
 
-    static TASK: AtomicUsize = AtomicUsize::new(0);
-
-    pub(super) fn begin(app: &AppHandle) {
-        if TASK.load(Ordering::SeqCst) != 0 {
-            return;
-        }
-        let _ = app.run_on_main_thread(|| {
-            use block2::RcBlock;
-            use objc2::MainThreadMarker;
-            use objc2_ui_kit::UIApplication;
-
-            if TASK.load(Ordering::SeqCst) != 0 {
-                return;
-            }
-            let Some(mtm) = MainThreadMarker::new() else {
-                return;
-            };
-            let application = UIApplication::sharedApplication(mtm);
-            let handler = RcBlock::new(|| {
-                TASK.store(0, Ordering::SeqCst);
-            });
-            let id = application.beginBackgroundTaskWithExpirationHandler(Some(&handler));
-            TASK.store(id, Ordering::SeqCst);
-            tracing::debug!(task = id, "started iOS background download window");
-        });
+#[cfg(any(target_os = "ios", test))]
+impl BackgroundWindow {
+    fn can_begin(&self) -> bool {
+        self.id.is_none() && !self.expired
     }
 
-    pub(super) fn end(app: &AppHandle) {
-        let id = TASK.swap(0, Ordering::SeqCst);
-        if id == 0 {
-            return;
-        }
-        let _ = app.run_on_main_thread(move || {
-            use objc2::MainThreadMarker;
-            use objc2_ui_kit::UIApplication;
+    fn finish(&mut self, expired: bool) -> Option<usize> {
+        self.expired |= expired;
+        self.id.take()
+    }
 
+    fn resume(&mut self) {
+        self.expired = false;
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn resume_background(app: &AppHandle) {
+    ios::refresh(app, true);
+}
+
+#[cfg(target_os = "ios")]
+mod ios {
+    use super::{AppState, BackgroundWindow};
+    use objc2::MainThreadMarker;
+    use objc2_ui_kit::{UIApplication, UIBackgroundTaskInvalid};
+    use std::cell::RefCell;
+    use tauri::{AppHandle, Manager};
+
+    thread_local! {
+        static WINDOW: RefCell<BackgroundWindow> = RefCell::default();
+    }
+
+    // UIKit calls the expiration handler on the main thread. Return the
+    // identifier synchronously, even when the last worker is also finishing.
+    fn finish(mtm: MainThreadMarker, expired: bool) {
+        let id = WINDOW.with_borrow_mut(|window| window.finish(expired));
+        if let Some(id) = id {
+            UIApplication::sharedApplication(mtm).endBackgroundTask(id);
+        }
+    }
+
+    pub(super) fn refresh(app: &AppHandle, resumed: bool) {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
             let Some(mtm) = MainThreadMarker::new() else {
                 return;
             };
-            let application = UIApplication::sharedApplication(mtm);
-            application.endBackgroundTask(id);
-            tracing::debug!(task = id, "ended iOS background download window");
+            if resumed {
+                WINDOW.with_borrow_mut(BackgroundWindow::resume);
+            }
+            // A queued callback can outlive the worker that scheduled it.
+            let wanted = handle.try_state::<AppState>().is_some_and(|state| {
+                state.settings().background_downloads
+                    && state.downloads.lock().is_ok_and(|map| !map.is_empty())
+            });
+            if !wanted {
+                finish(mtm, false);
+                return;
+            }
+            if !WINDOW.with_borrow(BackgroundWindow::can_begin) {
+                return;
+            }
+            let handler = block2::RcBlock::new(|| {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    finish(mtm, true);
+                }
+            });
+            let id = UIApplication::sharedApplication(mtm)
+                .beginBackgroundTaskWithExpirationHandler(Some(&handler));
+            // SAFETY: UIKit exports this immutable sentinel on all supported iOS versions.
+            if id != unsafe { UIBackgroundTaskInvalid } {
+                WINDOW.with_borrow_mut(|window| window.id = Some(id));
+            }
         });
     }
 
@@ -305,5 +339,26 @@ mod android {
         )
         .map_err(|error| format!("download notification failed: {error:?}"))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_window_ends_once_and_waits_for_foreground() {
+        let mut window = BackgroundWindow::default();
+        assert!(window.can_begin());
+        window.id = Some(42);
+        assert!(!window.can_begin());
+        assert_eq!(window.finish(true), Some(42));
+        assert_eq!(window.finish(false), None);
+        assert!(!window.can_begin());
+        window.resume();
+        assert!(window.can_begin());
+        window.id = Some(43);
+        assert_eq!(window.finish(false), Some(43));
+        assert!(window.can_begin());
     }
 }

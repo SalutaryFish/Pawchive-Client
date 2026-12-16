@@ -235,8 +235,9 @@ keystore copies and the recovery password in separate, backed-up locations.
 - Watch progress is saved when the app is backgrounded. Picture-in-picture
   requires a compatible WebView API. There is no native Android background
   playback service or separate native picture-in-picture activity.
-- Active downloads run in a foreground service with a quiet notification, so
-  they continue while the app is backgrounded. The background option can be
+- A foreground service with a quiet notification supports active downloads.
+  It stops on system timeout and can restart for pending work on resume.
+  See [background limits and recovery](BACKGROUND_DOWNLOADS.md). The option can be
   disabled in Settings. Due schedules are checked on resume. The foreground
   service handles queued transfers and cannot start a closed app on schedule.
 - Completion notifications request the Android 13+ notification permission

@@ -28,6 +28,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Stop the Android download service on timeout and return expired iOS background tasks. Resume background support for pending transfers when the app reopens.
 - Update the OpenPGP dependencies used by Proton Drive to address three RustSec advisories.
 
 - Give cloud playback priority over background video dimension checks and

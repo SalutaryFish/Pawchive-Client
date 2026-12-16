@@ -290,6 +290,8 @@ pub fn run() {
                 }
             }
             if let tauri::RunEvent::Resumed = event {
+                #[cfg(target_os = "ios")]
+                infra::downloads::resume_background(app);
                 // The runtime can emit Resumed before the setup callback has
                 // managed AppState. There is nothing to rebind yet in that case.
                 let Some(state) = app.try_state::<AppState>() else {

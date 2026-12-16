@@ -30,7 +30,13 @@ class DownloadService : Service() {
     )
   }
 
-  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+  // Restarting this service alone cannot restore the Rust worker queue.
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+
+  override fun onTimeout(startId: Int, fgsType: Int) {
+    DownloadServiceController.timeout()
+    stopSelf()
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -40,19 +46,69 @@ class DownloadService : Service() {
   }
 }
 
+internal class DownloadServiceState {
+  private var requested = false
+  private var started = false
+  private var expired = false
+
+  fun requestStart(): Boolean {
+    requested = true
+    if (expired || started) return false
+    started = true
+    return true
+  }
+
+  fun timeout() {
+    expired = true
+    started = false
+  }
+
+  fun stop() {
+    requested = false
+    started = false
+  }
+
+  fun resume(): Boolean {
+    expired = false
+    return requested && requestStart()
+  }
+}
+
 object DownloadServiceController {
+  private val state = DownloadServiceState()
+
   @JvmStatic
+  @Synchronized
   fun start(context: Context) {
+    if (state.requestStart()) launch(context)
+  }
+
+  @Synchronized
+  fun timeout() = state.timeout()
+
+  @Synchronized
+  fun resume(context: Context) {
+    if (state.resume()) launch(context)
+  }
+
+  private fun launch(context: Context) {
     val intent = Intent(context, DownloadService::class.java)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      context.startForegroundService(intent)
-    } else {
-      context.startService(intent)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        context.startForegroundService(intent)
+      } else {
+        context.startService(intent)
+      }
+    } catch (_: IllegalStateException) {
+      // Android can deny foreground service starts while the app is hidden.
+      state.timeout()
     }
   }
 
   @JvmStatic
+  @Synchronized
   fun stop(context: Context) {
+    state.stop()
     context.stopService(Intent(context, DownloadService::class.java))
   }
 

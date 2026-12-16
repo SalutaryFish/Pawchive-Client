@@ -32,6 +32,7 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     current = this
+    DownloadServiceController.resume(applicationContext)
   }
 
   override fun onPause() {
