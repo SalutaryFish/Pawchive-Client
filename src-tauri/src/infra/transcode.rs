@@ -15,16 +15,12 @@ const MAX_TRANSCODE_SOURCE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 async fn send_transcode_request(
     client: &reqwest::Client,
     url: &str,
-    headers: &[(String, String)],
     token: Option<&CancellationToken>,
 ) -> AppResult<reqwest::Response> {
-    let mut request = client
+    let request = client
         .get(url)
         .header(reqwest::header::REFERER, "https://pawchive.pw/")
         .header(reqwest::header::RANGE, "bytes=0-");
-    for (name, value) in headers {
-        request = request.header(name, value);
-    }
     let request = tokio::time::timeout(Duration::from_secs(120), request.send());
     if let Some(token) = token {
         tokio::select! {
@@ -683,48 +679,8 @@ pub async fn transcode_media(
             )
             .await?;
         } else {
-            let fetch_url = url.to_string();
-            let extra_headers: Vec<(String, String)> = Vec::new();
-            let known_size: Option<u64> = None;
-            if known_size.is_some_and(|length| length > source_max_bytes) {
-                return Err(AppError::Validation(
-                    "media source exceeds the transcode limit".into(),
-                ));
-            }
-            let response =
-                send_transcode_request(&state.http, &fetch_url, &extra_headers, token).await?;
-            let response = if crate::infra::providers::provider_for_url(raw_url)
-                == crate::infra::providers::MediaProvider::GoogleDrive
-                && crate::infra::media::is_html_content_type(response.headers())
-            {
-                let cookies = response
-                    .headers()
-                    .get_all(reqwest::header::SET_COOKIE)
-                    .iter()
-                    .filter_map(|value| value.to_str().ok())
-                    .filter_map(|value| value.split(';').next())
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                let response_url = response.url().to_string();
-                let html = response.text().await.map_err(|error| {
-                    AppError::Network(crate::shared::security::network_error_message(&error))
-                })?;
-                let Some(confirmed_url) =
-                    crate::infra::providers::remote::google_drive_confirmation_url(
-                        &html,
-                        &response_url,
-                    )?
-                else {
-                    return Err(AppError::Unavailable("media source returned HTML".into()));
-                };
-                let mut retry_headers = extra_headers;
-                if !cookies.is_empty() {
-                    retry_headers.push((reqwest::header::COOKIE.to_string(), cookies));
-                }
-                send_transcode_request(&state.http, &confirmed_url, &retry_headers, token).await?
-            } else {
-                response
-            };
+            // Drive confirmation and provider headers are handled by the remote resolver above.
+            let response = send_transcode_request(&state.http, url.as_str(), token).await?;
             if !response.status().is_success() {
                 return Err(AppError::Unavailable(format!(
                     "media source answered HTTP {}",
@@ -734,7 +690,7 @@ pub async fn transcode_media(
             if crate::infra::media::is_html_content_type(response.headers()) {
                 return Err(AppError::Unavailable("media source returned HTML".into()));
             }
-            let total = known_size.or_else(|| response.content_length());
+            let total = response.content_length();
             if total.is_some_and(|length| length > source_max_bytes) {
                 return Err(AppError::Validation(
                     "media source exceeds the transcode limit".into(),
