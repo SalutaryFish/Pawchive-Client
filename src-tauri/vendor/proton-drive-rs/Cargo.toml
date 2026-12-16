@@ -1,0 +1,110 @@
+[package]
+edition = "2024"
+rust-version = "1.96"
+name = "proton-drive-rs"
+version = "0.11.0"
+authors = ["Nils Pukropp <contact@narl.io>"]
+build = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "High-level Proton Drive client for Rust"
+documentation = "https://docs.rs/proton-drive-rs"
+keywords = [
+    "proton",
+    "drive",
+    "openpgp",
+    "encryption",
+    "sdk",
+]
+categories = [
+    "api-bindings",
+    "cryptography",
+    "filesystem",
+]
+license = "MIT"
+repository = "https://github.com/narrrl/proton-sdk-rs"
+resolver = "2"
+
+[lib]
+name = "proton_drive_rs"
+path = "src/lib.rs"
+
+[dependencies.async-trait]
+version = "0.1"
+
+[dependencies.base64]
+version = "0.23"
+
+[dependencies.bytes]
+version = "1"
+
+[dependencies.chrono]
+version = "0.4"
+
+[dependencies.futures]
+version = "0.3"
+
+[dependencies.getrandom]
+version = "0.4"
+
+[dependencies.hex]
+version = "0.4"
+
+[dependencies.hmac]
+version = "0.13"
+
+[dependencies.lru]
+version = "0.18"
+
+[dependencies.proton-sdk]
+path = "../proton-sdk"
+version = "0.11.0"
+
+[dependencies.reqwest]
+version = "0.13"
+features = [
+    "json",
+    "rustls",
+    "webpki-roots",
+    "stream",
+    "multipart",
+    "gzip",
+    "http2",
+]
+default-features = false
+
+[dependencies.serde]
+version = "1"
+features = ["derive"]
+
+[dependencies.serde_json]
+version = "1"
+
+[dependencies.serde_repr]
+version = "0.1"
+
+[dependencies.sha1]
+version = "0.11"
+
+[dependencies.sha2]
+version = "0.11"
+
+[dependencies.thiserror]
+version = "2"
+
+[dependencies.tokio]
+version = "1"
+features = [
+    "rt-multi-thread",
+    "macros",
+    "sync",
+    "fs",
+    "io-util",
+    "time",
+]
+
+[dependencies.tracing]
+version = "0.1"

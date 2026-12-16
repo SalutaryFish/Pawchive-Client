@@ -189,3 +189,8 @@ finding, check `cargo tree --locked --target all -i <crate>@<version>`
 and verify compatible fixes through the parent SDK. Keep unresolved
 advisories visible. Track changes to Proton Drive, pgp and the Tauri opener
 before distributing new builds.
+
+The [temporary Proton SDK patch](src-tauri/vendor/README.md) uses local
+SDK sources and an unreleased rPGP revision. Review those upstream projects
+manually during dependency checks. A clean lockfile audit only covers known
+advisories and cannot verify the changes in the pinned source.

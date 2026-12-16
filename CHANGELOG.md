@@ -28,6 +28,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Update the OpenPGP dependencies used by Proton Drive to address three RustSec advisories.
+
 - Give cloud playback priority over background video dimension checks and
   later parts of the file while the first bytes arrive.
 - Keep playback and conversion aligned when a cloud provider returns a
