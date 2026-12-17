@@ -33,12 +33,12 @@ Downloads: `pause_download`, `prioritize_download`, `download_concurrency`,
 
 Account: `login`, `get_account_state`, `logout`, `sync_account_favorites`.
 
-Playback/progress: `save_progress`, `get_progress`, `play_vlc`.
+Playback/progress: `save_progress`, `get_progress`, `open_in_vlc`.
 
-`play_vlc` takes an active loopback `url` and a nonnegative integer `position`
-in seconds. Only one native player can be open. On dismissal it returns
-`[position, duration]` in whole seconds. The web player stays paused and
-ignores the result if the item or its source changed.
+`open_in_vlc` takes `url`, nullable `localPath` and `audio`. On mobile it
+validates the source and returns unit after launching VLC or presenting the
+iOS share sheet. Pawchive pauses its own player and receives no progress
+updates from VLC.
 
 Media: `validate_media`, `resolve_media`, `get_media_size`,
 `get_image_dimensions`, `get_cached_media_url`, `cache_media`,

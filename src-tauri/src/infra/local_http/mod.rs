@@ -264,7 +264,8 @@ impl LocalMediaServer {
         format!("{base_url}/media/{token}")
     }
 
-    /// VLC accepts many protocols. Give it only a URL minted by this listener.
+    /// Only a current registry entry can authorize a local stream handoff.
+    #[cfg(any(mobile, test))]
     pub(crate) fn owns_url(&self, url: &str) -> bool {
         let Ok(base) = self.base_url.read() else {
             return false;

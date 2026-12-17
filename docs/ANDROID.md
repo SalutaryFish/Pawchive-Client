@@ -203,6 +203,8 @@ keystore copies and the recovery password in separate, backed-up locations.
 
 ## Android behavior
 
+[Open in VLC](PLAYER.md#open-in-vlc) targets the installed `org.videolan.vlc` app.
+
 - The launcher icon and launch splash use the Pawchive paw mark. The loading
   screen shows only the logo.
 - Home, Discover, Search, Downloads and Settings use a five-item bottom tab
@@ -232,7 +234,6 @@ keystore copies and the recovery password in separate, backed-up locations.
 - Local release APKs need signing before installation.
 - App-specific downloads are removed when the app is uninstalled and are not
   exposed through the system Files app on all devices.
-- Gradle includes libVLC for the [embedded VLC player](PLAYER.md#embedded-vlc).
 - Watch progress is saved when the app is backgrounded. Picture-in-picture
   requires a compatible WebView API. There is no native Android background
   playback service or separate native picture-in-picture activity.

@@ -1,65 +1,46 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useRef, type RefObject } from "react";
 import { useAppStore } from "../../../app/store";
 import { api } from "../../../shared/api";
-import { hasEmbeddedVlc } from "../../../shared/lib/platform";
-import { useMediaLease } from "../../../shared/lib/useMediaLease";
-import { rememberProgress } from "./progress";
+import { isMobile } from "../../../shared/lib/platform";
+import type { QueueItem } from "../../../shared/types";
 import { isHlsUrl } from "./sourceRecovery";
 import { usePlayerStore } from "./store";
 
 export function useVlc(
   source: string | null,
-  itemId: string | undefined,
-  progressKey: string | null,
+  item: QueueItem | null,
   videoRef: RefObject<HTMLVideoElement | null>,
-  resumeRef: RefObject<number>,
 ) {
   const busy = useRef(false);
-  const generation = useRef(0);
-  const [lease, setLease] = useState<string | null>(null);
-  useMediaLease(lease);
-  useEffect(() => () => { generation.current++; }, [itemId, source]);
+  if (!isMobile || !source || !item) return undefined;
 
-  if (!hasEmbeddedVlc || !source || isHlsUrl(source) || !itemId) return undefined;
+  // Prefer a public archive file over a cached loopback URL. iOS may
+  // suspend our HTTP server as soon as VLC becomes the foreground app.
+  const original = item.downloadUrl ?? item.url;
+  const localPath = source.startsWith("http://127.0.0.1:") ? item.localPath ?? null : null;
+  const url = !localPath && /^https:\/\/file\.pawchive\.pw\/data\/[^?#]+$/.test(original)
+    ? original : source;
+  if (isHlsUrl(url)) return undefined;
+
   return async () => {
     const state = usePlayerStore.getState();
-    if (busy.current || state.currentId !== itemId) return;
+    if (busy.current || state.currentId !== item.id) return;
     busy.current = true;
-    const attempt = generation.current;
-    const current = () => generation.current === attempt &&
-      usePlayerStore.getState().currentId === itemId;
     const video = videoRef.current;
-    const last = video?.currentTime || resumeRef.current || state.currentTime;
-    const start = state.duration && last >= state.duration - 1
-      ? 0 : Math.max(0, Math.floor(last || 0));
     state.setPlaying(false);
     video?.pause();
     try {
-      // Direct archive links also go through the guarded Rust range proxy.
-      const url = source.startsWith("https://")
-        ? (await api.resolveMedia(source)).url
-        : source;
-      if (!current() || usePlayerStore.getState().playing) return;
-      setLease(url);
-      const [position, duration] = await api.playVlc(url, start);
-      if (!current() || !position) return;
-      resumeRef.current = duration && position >= duration - 1 ? 0 : position;
-      state.setPosition(position, duration);
-      if (progressKey) {
-        const progress = {
-          filePath: progressKey, position, duration,
-          updatedAt: Math.floor(Date.now() / 1000),
-        };
-        rememberProgress(progress);
-        void api.saveProgress(progress).catch(() => undefined);
+      await api.openInVlc(url, localPath, item.mediaKind === "audio");
+    } catch (error) {
+      if (usePlayerStore.getState().currentId !== item.id) return;
+      const download = (error as { code?: string } | null)?.code === "unavailable";
+      useAppStore.getState().toast("error", "Could not open VLC", download
+        ? "Download this file in Pawchive, then open it in VLC from Downloads."
+        : "Check that VLC is installed and the file is available.");
+      if (state.playing && videoRef.current === video && video?.getAttribute("src") === source) {
+        state.setPlaying(true);
       }
-      if (video && video.readyState >= 1 && !video.error) {
-        video.currentTime = position;
-      }
-    } catch {
-      if (current()) useAppStore.getState().toast("error", "VLC could not play this file");
     } finally {
-      setLease(null);
       busy.current = false;
     }
   };

@@ -706,13 +706,17 @@ pub async fn get_progress(
     blocking(move || st.db.get_progress(&file_path)).await
 }
 
+#[cfg(mobile)]
 #[tauri::command]
-pub async fn play_vlc(
+pub async fn open_in_vlc(
     state: State<'_, AppState>,
     url: String,
-    position: u32,
-) -> AppResult<(u32, u32)> {
-    MediaService::new(st(&state)).play_vlc(url, position).await
+    local_path: Option<String>,
+    audio: bool,
+) -> AppResult<()> {
+    MediaService::new(st(&state))
+        .open_in_vlc(url, local_path, audio)
+        .await
 }
 
 #[tauri::command]

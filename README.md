@@ -16,7 +16,7 @@ with a Pawchive account.
 - **Filters and sorting** hidden keywords, media type, AI and unavailable
   posts and blocked creators
 - **Built-in player** persistent mini-player, queue, speed control and optional desktop
-  ffmpeg transcoding. The expanded player also offers [embedded VLC](docs/PLAYER.md#embedded-vlc) on macOS, iOS and Android.
+  ffmpeg transcoding. On mobile, you can also [open media in VLC](docs/PLAYER.md#open-in-vlc).
 - **Comic mode** read a post's images, then continue into the next post with
   configurable prefetch
 - **Playlists, favorites and sync** editable local playlists, favorite creators

@@ -12,4 +12,5 @@ pub(crate) mod sqlite;
 pub(crate) mod streaming;
 pub(crate) mod transcode;
 pub(crate) mod transfer;
+#[cfg(any(mobile, test))]
 pub(crate) mod vlc;

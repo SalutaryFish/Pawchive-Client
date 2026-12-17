@@ -58,13 +58,34 @@ impl MediaService {
         Ok(())
     }
 
-    pub(crate) async fn play_vlc(&self, url: String, position: u32) -> AppResult<(u32, u32)> {
-        if !self.state.media_server.owns_url(&url) {
-            return Err(AppError::Validation(
-                "expected an active media stream".into(),
-            ));
-        }
-        crate::shared::task::blocking(move || crate::infra::vlc::play(url, position)).await
+    #[cfg(mobile)]
+    pub(crate) async fn open_in_vlc(
+        &self,
+        url: String,
+        local_path: Option<String>,
+        audio: bool,
+    ) -> AppResult<()> {
+        let root = self.state.download_dir();
+        let registered = self.state.media_server.owns_url(&url);
+        crate::shared::task::blocking(move || {
+            let target = if let Some(path) = local_path {
+                let root = root.canonicalize().map_err(|_| AppError::NotFound)?;
+                let file =
+                    crate::infra::downloads::local_media_file(&root, std::path::Path::new(&path))?;
+                let path = file.to_str().ok_or(AppError::NotFound)?;
+                if !matches!(
+                    crate::shared::media_kind::media_kind_for(path),
+                    MediaKind::Audio | MediaKind::Video
+                ) {
+                    return Err(AppError::Validation("expected a media file".into()));
+                }
+                crate::infra::vlc::Target::File(path.to_owned())
+            } else {
+                crate::infra::vlc::stream(&url, registered)?
+            };
+            crate::infra::vlc::open(target, audio)
+        })
+        .await
     }
 
     /// Turn a provider link into a loopback URL the webview can play.

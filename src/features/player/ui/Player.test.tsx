@@ -11,15 +11,16 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => undefined),
 }));
 
+const device = vi.hoisted(() => ({ mobile: false }));
 vi.mock("../../../shared/lib/platform", async (original) => ({
   ...await original<typeof import("../../../shared/lib/platform")>(),
-  hasEmbeddedVlc: true,
+  get isMobile() { return device.mobile; },
 }));
 
 vi.mock("../../../shared/api", () => ({
   api: {
     validateMedia: vi.fn(),
-    playVlc: vi.fn(),
+    openInVlc: vi.fn(),
     setActiveMedia: vi.fn().mockResolvedValue(undefined),
     getProgress: vi.fn(),
     saveProgress: vi.fn(),
@@ -69,6 +70,7 @@ const localItem: QueueItem = {
 describe("player", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    device.mobile = false;
     clearProgressCache();
     useAppStore.setState({
       toasts: [],
@@ -98,33 +100,44 @@ describe("player", () => {
     vi.mocked(api.transcodeMedia).mockReset();
   });
 
-  it("pauses the web player and returns the embedded VLC position for a local file", async () => {
+  it("keeps the external VLC action off desktop", async () => {
+    usePlayerStore.setState({ expanded: true });
+    render(<Player />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
+    expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
+  });
+
+  it("pauses playback and hands a download to the mobile VLC app", async () => {
+    device.mobile = true;
     const url = "http://127.0.0.1:1/media/leased";
     vi.mocked(api.localMediaUrl).mockResolvedValueOnce(url);
-    vi.mocked(api.playVlc).mockResolvedValueOnce([77, 180]);
+    vi.mocked(api.openInVlc).mockResolvedValueOnce(undefined);
     usePlayerStore.setState({ queue: [localItem], currentId: localItem.id, expanded: true });
     render(<Player />);
-    fireEvent.click(await screen.findByRole("button", { name: "Play with VLC" }));
-    await waitFor(() => expect(api.playVlc).toHaveBeenCalledWith(url, 30));
-    expect(usePlayerStore.getState()).toMatchObject({ playing: false, currentTime: 77, duration: 180 });
-    expect(api.saveProgress).toHaveBeenCalledWith(expect.objectContaining({ position: 77 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open in VLC" }));
+    await waitFor(() => expect(api.openInVlc).toHaveBeenCalledWith(url, localItem.localPath, false));
+    expect(usePlayerStore.getState().playing).toBe(false);
     expect(api.resolveMedia).not.toHaveBeenCalled();
   });
 
-  it("resolves direct links before VLC and ignores a late return for another item", async () => {
-    const url = "http://127.0.0.1:1/media/proxied";
-    vi.mocked(api.resolveMedia).mockResolvedValueOnce({
-      url, kind: "video", provider: "pawchive", name: "file.mp4", size: 123,
-    });
-    let finish!: (result: [number, number]) => void;
-    vi.mocked(api.playVlc).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  it("passes a public archive URL to the mobile bridge only on request", async () => {
+    device.mobile = true;
     usePlayerStore.setState({ expanded: true });
     render(<Player />);
-    fireEvent.click(await screen.findByRole("button", { name: "Play with VLC" }));
-    await waitFor(() => expect(api.playVlc).toHaveBeenCalledWith(url, 30));
-    act(() => usePlayerStore.setState({ currentId: null, queue: [] }));
-    await act(async () => finish([99, 120]));
-    expect(usePlayerStore.getState().currentTime).not.toBe(99);
+    const button = await screen.findByRole("button", { name: "Open in VLC" });
+    expect(api.openInVlc).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(api.openInVlc).toHaveBeenCalledWith(item.url, null, false);
+  });
+
+  it("resumes the same item when VLC is missing on mobile", async () => {
+    device.mobile = true;
+    vi.mocked(api.openInVlc).mockRejectedValueOnce({ code: "playback" });
+    usePlayerStore.setState({ expanded: true });
+    render(<Player />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open in VLC" }));
+    await waitFor(() => expect(useAppStore.getState().toasts[0]?.message).toContain("VLC is installed"));
+    expect(usePlayerStore.getState().playing).toBe(true);
   });
 
   it("keeps the current loopback file leased while paused and releases it on close", async () => {
@@ -639,10 +652,11 @@ describe("player", () => {
   });
 
   it("offers VLC on a decode failure and keeps retry available after a native error", async () => {
+    device.mobile = true;
     const url = "http://127.0.0.1:1/media/download";
     const local = { ...localItem, offlineOnly: true };
     vi.mocked(api.localMediaUrl).mockResolvedValueOnce(url).mockResolvedValueOnce(url);
-    vi.mocked(api.playVlc).mockRejectedValueOnce(new Error("unplayable"));
+    vi.mocked(api.openInVlc).mockRejectedValueOnce(new Error("unplayable"));
     usePlayerStore.setState({ queue: [local], currentId: local.id, expanded: true });
     render(<Player />);
     const video = document.querySelector("video") as HTMLVideoElement;
@@ -652,8 +666,8 @@ describe("player", () => {
     await waitFor(() => expect(api.localMediaUrl).toHaveBeenCalledTimes(2));
     fireEvent.error(video);
     await screen.findByRole("button", { name: "Retry" });
-    fireEvent.click(screen.getByRole("button", { name: "Play with VLC" }));
-    await waitFor(() => expect(api.playVlc).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Open in VLC" }));
+    await waitFor(() => expect(api.openInVlc).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(api.resolveMedia).not.toHaveBeenCalled();
   });

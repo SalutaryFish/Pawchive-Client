@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		02623687E6B67F7CBC9B1ADA /* Pods_pawchive_client_iOS.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 84F236430CB4E355C4054A6F /* Pods_pawchive_client_iOS.framework */; };
+		0DF12CFBA90E0AF8F2606569 /* libPods-pawchive-client_iOS.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B6EA980DC400FBDB9C37E9DE /* libPods-pawchive-client_iOS.a */; };
 		1B39105F660B8676FD6C6798 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A24411F4AE2532A116DEA6C7 /* MetalKit.framework */; };
 		43E978ADAB7DD692EACC4335 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3783D2159071FE8A726E4349 /* UIKit.framework */; };
 		4F78DA80A5E4F25014B28F4F /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B5EC2A2E64F8C14FCEA38BC0 /* WebKit.framework */; };
@@ -43,13 +43,13 @@
 		7560B9B8AC9EA95A5A012516 /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
 		7AC07B5B84AC3DD021A72C80 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		82CE3725F8C4277BBD3EB2C7 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
-		84F236430CB4E355C4054A6F /* Pods_pawchive_client_iOS.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_pawchive_client_iOS.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		895D73378B2F47A6A9036023 /* pawchive-client_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "pawchive-client_iOS.entitlements"; sourceTree = "<group>"; };
 		8C550F543C81E38403E82CDE /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		963F6581D957A82E472AF8B0 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
 		A24411F4AE2532A116DEA6C7 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		AD1980C3CEE52DC3130A10FA /* config.rs */ = {isa = PBXFileReference; path = config.rs; sourceTree = "<group>"; };
 		B5EC2A2E64F8C14FCEA38BC0 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		B6EA980DC400FBDB9C37E9DE /* libPods-pawchive-client_iOS.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-pawchive-client_iOS.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		BBD50FC61D80843A0F575808 /* logging.rs */ = {isa = PBXFileReference; path = logging.rs; sourceTree = "<group>"; };
 		C358A13E59BA26F05BB9A125 /* filters.rs */ = {isa = PBXFileReference; path = filters.rs; sourceTree = "<group>"; };
 		CD717C387A2A222FF17CB4DD /* cache.rs */ = {isa = PBXFileReference; path = cache.rs; sourceTree = "<group>"; };
@@ -77,7 +77,7 @@
 				F3BA8C7860C39B2FB1411275 /* Security.framework in Frameworks */,
 				43E978ADAB7DD692EACC4335 /* UIKit.framework in Frameworks */,
 				4F78DA80A5E4F25014B28F4F /* WebKit.framework in Frameworks */,
-				02623687E6B67F7CBC9B1ADA /* Pods_pawchive_client_iOS.framework in Frameworks */,
+				0DF12CFBA90E0AF8F2606569 /* libPods-pawchive-client_iOS.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -181,7 +181,7 @@
 				3DA88CE3668C100E148E62B8 /* Security.framework */,
 				3783D2159071FE8A726E4349 /* UIKit.framework */,
 				B5EC2A2E64F8C14FCEA38BC0 /* WebKit.framework */,
-				84F236430CB4E355C4054A6F /* Pods_pawchive_client_iOS.framework */,
+				B6EA980DC400FBDB9C37E9DE /* libPods-pawchive-client_iOS.a */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -223,7 +223,6 @@
 				61013264C162D915415BDDD5 /* Sources */,
 				4F48329E4105D339D207A83C /* Resources */,
 				2400BA8134BAD49E32B196C0 /* Frameworks */,
-				EFFAC05DC472045A15CD7AA5 /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
 			);
@@ -321,23 +320,6 @@
 			shellPath = /bin/sh;
 			shellScript = "npm run -- tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
 		};
-		EFFAC05DC472045A15CD7AA5 /* [CP] Embed Pods Frameworks */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-pawchive-client_iOS/Pods-pawchive-client_iOS-frameworks-${CONFIGURATION}-input-files.xcfilelist",
-			);
-			name = "[CP] Embed Pods Frameworks";
-			outputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-pawchive-client_iOS/Pods-pawchive-client_iOS-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-pawchive-client_iOS/Pods-pawchive-client_iOS-frameworks.sh\"\n";
-			showEnvVarsInLog = 0;
-		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -357,10 +339,6 @@
 			baseConfigurationReference = 5C3C136E8F814554331C45AB /* Pods-pawchive-client_iOS.release.xcconfig */;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
-				OTHER_LDFLAGS = (
-					"-lSystem",
-					"$(inherited)",
-				);
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "pawchive-client_iOS/pawchive-client_iOS.entitlements";
@@ -403,10 +381,6 @@
 			baseConfigurationReference = 4144372D9587B67371DAD47D /* Pods-pawchive-client_iOS.debug.xcconfig */;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
-				OTHER_LDFLAGS = (
-					"-lSystem",
-					"$(inherited)",
-				);
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "pawchive-client_iOS/pawchive-client_iOS.entitlements";

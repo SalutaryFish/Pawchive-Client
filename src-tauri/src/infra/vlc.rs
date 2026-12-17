@@ -1,37 +1,77 @@
-//! Native modal playback. Run on the blocking pool, never the UI thread.
+//! Hand off a single item to the installed VLC application on mobile.
 use crate::shared::error::{AppError, AppResult};
-use std::sync::Mutex;
+use crate::shared::media_kind::{media_kind_for, MediaKind};
 
-static PLAYER: Mutex<()> = Mutex::new(());
-
-pub(crate) fn play(url: String, position: u32) -> AppResult<(u32, u32)> {
-    let _session = PLAYER
-        .try_lock()
-        .map_err(|_| AppError::Playback("VLC is already open".into()))?;
-    let failure = || AppError::Playback("VLC could not open this media".into());
-    let result =
-        present(&url, i32::try_from(position).map_err(|_| failure())?).ok_or_else(failure)?;
-    if result < 0 {
-        return Err(failure());
-    }
-    // Both bridges return elapsed seconds in the low word and duration in
-    // the high word. A negative result indicates a presentation/decode error.
-    Ok((result as u32, (result >> 32) as u32))
+pub(crate) enum Target {
+    #[cfg(mobile)]
+    File(String),
+    Stream(String),
 }
 
-#[cfg(target_vendor = "apple")]
-fn present(url: &str, seconds: i32) -> Option<i64> {
-    extern "C" {
-        fn pawchive_vlc(source: *const std::ffi::c_char, seconds: i32) -> i64;
+pub(crate) fn stream(raw: &str, registered: bool) -> AppResult<Target> {
+    // Never expose signed URLs, provider links, decryption keys or cookies.
+    // Only Android can use our proxy while Pawchive is in the background.
+    if cfg!(target_os = "android") && registered {
+        return Ok(Target::Stream(raw.to_owned()));
     }
-    let url = std::ffi::CString::new(url).ok()?;
-    // SAFETY: the bridge copies this terminated string before returning and
-    // schedules all AppKit/UIKit work on the main queue.
-    Some(unsafe { pawchive_vlc(url.as_ptr(), seconds) })
+    if let Ok(url) = crate::shared::security::validate_media_remote_url(raw) {
+        if url.host_str() == Some("file.pawchive.pw")
+            && url.path().starts_with("/data/")
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && matches!(
+                media_kind_for(url.path()),
+                MediaKind::Audio | MediaKind::Video
+            )
+        {
+            return Ok(Target::Stream(url.to_string()));
+        }
+    }
+    Err(AppError::Unavailable(
+        "download this file before opening it in VLC".into(),
+    ))
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn callback_url(source: &str) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("url", source)
+        .finish();
+    format!("vlc-x-callback://x-callback-url/stream?{query}")
+}
+
+#[cfg(mobile)]
+pub(crate) fn open(target: Target, audio: bool) -> AppResult<()> {
+    let (value, local) = match target {
+        Target::File(path) => (path, true),
+        Target::Stream(url) => (url, false),
+    };
+    if present(&value, local, audio) == Some(true) {
+        Ok(())
+    } else {
+        Err(AppError::Playback(
+            "could not open the installed VLC app".into(),
+        ))
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn present(value: &str, local: bool, _: bool) -> Option<bool> {
+    extern "C" {
+        fn pawchive_open_in_vlc(source: *const std::ffi::c_char, local: bool) -> bool;
+    }
+    let source = if local {
+        value.to_owned()
+    } else {
+        callback_url(value)
+    };
+    let source = std::ffi::CString::new(source).ok()?;
+    // SAFETY: UIKit copies the terminated string before scheduling work.
+    Some(unsafe { pawchive_open_in_vlc(source.as_ptr(), local) })
 }
 
 #[cfg(target_os = "android")]
-fn present(url: &str, seconds: i32) -> Option<i64> {
+fn present(url: &str, local: bool, audio: bool) -> Option<bool> {
     use jni::objects::{JClass, JObject, JValue};
     let context = ndk_context::android_context();
     // SAFETY: Tauri owns the VM and global activity reference for this app.
@@ -62,16 +102,48 @@ fn present(url: &str, seconds: i32) -> Option<i64> {
     let source = env.new_string(url).ok()?;
     env.call_static_method(
         JClass::from(class),
-        "play",
-        "(Ljava/lang/String;I)J",
-        &[JValue::Object(&source), JValue::Int(seconds)],
+        "open",
+        "(Ljava/lang/String;ZZ)Z",
+        &[
+            JValue::Object(&source),
+            JValue::Bool(local.into()),
+            JValue::Bool(audio.into()),
+        ],
     )
     .ok()?
-    .j()
+    .z()
     .ok()
 }
 
-#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
-fn present(_: &str, _: i32) -> Option<i64> {
-    None
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_public_archive_files_can_leave_the_proxy() {
+        let public = "https://file.pawchive.pw/data/ab/clip.mkv";
+        assert!(matches!(stream(public, false), Ok(Target::Stream(value)) if value == public));
+        for invalid in [
+            "https://file.pawchive.pw/data/clip.mkv?token=secret",
+            "https://file.pawchive.pw/data/clip.mkv#key",
+            "https://user@file.pawchive.pw/data/clip.mkv",
+            "https://file.pawchive.pw.example/data/clip.mkv",
+            "https://file.pawchive.pw/data/../account.json",
+            "https://mega.nz/file/id#key",
+            "http://127.0.0.1:3000/media/invented",
+            "file:///private/movie.mp4",
+        ] {
+            assert!(stream(invalid, false).is_err());
+        }
+    }
+
+    #[test]
+    fn ios_stream_has_one_encoded_parameter() {
+        let media = "https://file.pawchive.pw/data/a%20b&c.mkv";
+        let callback = url::Url::parse(&callback_url(media)).unwrap();
+        assert_eq!(
+            callback.query_pairs().collect::<Vec<_>>(),
+            vec![("url".into(), media.into())]
+        );
+    }
 }

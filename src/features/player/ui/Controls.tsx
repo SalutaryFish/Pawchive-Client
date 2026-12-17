@@ -339,7 +339,7 @@ export function ExpandedControls({
             onClick={onToggleQueue}
           />
           {onVlc && (
-            <button type="button" aria-label="Play with VLC" title="Play with VLC"
+            <button type="button" aria-label="Open in VLC" title="Open in VLC"
               className="h-8 rounded-md px-2 text-xs font-bold text-white/80 hover:bg-white/10"
               onClick={onVlc}>VLC</button>
           )}

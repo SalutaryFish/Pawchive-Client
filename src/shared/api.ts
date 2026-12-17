@@ -385,8 +385,8 @@ export const api = {
     call<void>("save_progress", { progress }),
   getProgress: (filePath: string) =>
     call<PlaybackProgress | null>("get_progress", { filePath }),
-  playVlc: (url: string, position: number) =>
-    call<[number, number]>("play_vlc", { url, position }),
+  openInVlc: (url: string, localPath: string | null, audio: boolean) =>
+    call<void>("open_in_vlc", { url, localPath, audio }),
   validateMedia: (url: string) => call<string>("validate_media", { url }),
   setProviderPassword: (url: string, password: string, remember: boolean) =>
     call<void>("set_provider_password", { url, password, remember }),
