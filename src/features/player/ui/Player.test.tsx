@@ -520,6 +520,31 @@ describe("player", () => {
     }
   });
 
+  it.each([3, 4])("refreshes a Proton MOV on iOS before reporting media error %i", async code => {
+    device.mobile = device.ios = true;
+    const url = "https://drive.proton.me/urls/token?pawchive_node=vol~one#pass";
+    const mov = { ...providerItem, url, filePath: url, fileName: "IMG_3674.MOV" };
+    const first = "http://127.0.0.1:1/media/original";
+    const second = "http://127.0.0.1:1/media/refreshed";
+    const media = { name: mov.fileName, size: 100, kind: "video" as const, provider: "proton" as const };
+    vi.mocked(api.resolveMedia).mockReset()
+      .mockResolvedValueOnce({ ...media, url: first })
+      .mockResolvedValueOnce({ ...media, url: second });
+    usePlayerStore.setState({ queue: [mov], currentId: mov.id, expanded: true });
+    render(<Player />);
+    const video = document.querySelector("video")!;
+    await waitFor(() => expect(video.src).toBe(first));
+    Object.defineProperty(video, "error", { configurable: true, value: { code } });
+    fireEvent.error(video);
+    await waitFor(() => expect(api.resolveMedia).toHaveBeenLastCalledWith(url, true));
+    await waitFor(() => expect(video.src).toBe(second));
+    expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
+    fireEvent.error(video);
+    await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
+    expect(api.resolveMedia).toHaveBeenCalledTimes(2);
+  });
+
   it("re-resolves a provider source once before reporting a codec error", async () => {
     vi.stubGlobal("MediaError", {
       MEDIA_ERR_SRC_NOT_SUPPORTED: 4,

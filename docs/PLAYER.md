@@ -72,6 +72,8 @@ For MKV files, iOS checks the system player's Matroska support before loading
 the video. If neither MIME type is supported, it shows the format error
 immediately after source resolution. Retry bypasses this check.
 
+Cloud streams get one fresh provider lookup after a decode error. Protected
+iOS streams keep Retry because VLC cannot use the background proxy.
 Public Pawchive files open directly. Pawchive keeps signed links, provider
 credentials and decryption keys private.
 

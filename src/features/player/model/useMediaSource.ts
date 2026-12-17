@@ -318,10 +318,16 @@ export function useMediaSource({
     };
 
     if (action.type === "ignore") return;
-    // Code 4 can also mean an expired URL. Preserve network recovery for
-    // ambiguous sources and the HLS-to-file fallback before offering VLC.
-    if (isMobile && item && source && action.type !== "hls" && !isHlsUrl(source) &&
-        (code === 3 || (code === 4 && (action.type === "fail" || /\.mkv$/i.test(item.fileName))))) {
+    // A truncated cloud response can look like a decode error. Let the
+    // provider refresh its stream once before deciding on a codec fallback.
+    const formatError = code === 3 || code === 4;
+    const cloudStream = item && !item.localPath && needsMediaResolution(item.url);
+    if (isIos && cloudStream && formatError && action.type === "fail") {
+      fail("The cloud stream could not be played. Retry or download the file to play it locally.");
+      return;
+    }
+    if (isMobile && item && source && formatError && !isHlsUrl(source) &&
+        (action.type === "fail" || action.type === "local")) {
       videoRef.current?.pause();
       setCodecFailure({ id: item.id, url: source });
       fail("This device could not decode the media format.");

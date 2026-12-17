@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { useAppStore } from "../../../app/store";
 import { api } from "../../../shared/api";
-import { isMobile } from "../../../shared/lib/platform";
+import { isIos, isMobile } from "../../../shared/lib/platform";
 import type { QueueItem } from "../../../shared/types";
 import { isHlsUrl } from "./sourceRecovery";
 import { usePlayerStore } from "./store";
@@ -21,7 +21,8 @@ export function useVlc(
   const localPath = source.startsWith("http://127.0.0.1:") ? item.localPath ?? null : null;
   const url = !localPath && /^https:\/\/file\.pawchive\.pw\/data\/[^?#]+$/.test(original)
     ? original : source;
-  if (isHlsUrl(url)) return undefined;
+  // iOS suspends the loopback server when switching apps.
+  if (isHlsUrl(url) || (isIos && !localPath && url.startsWith("http://127.0.0.1:"))) return undefined;
 
   return async () => {
     const state = usePlayerStore.getState();

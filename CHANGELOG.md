@@ -31,6 +31,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Refresh cloud streams after a mobile decode error before offering an external player. Keep Retry available for protected iOS streams.
+
 - Detect unsupported MKV files on iOS before starting a long playback attempt.
 
 - Stop the Android download service on timeout and return expired iOS background tasks. Resume background support for pending transfers when the app reopens.
