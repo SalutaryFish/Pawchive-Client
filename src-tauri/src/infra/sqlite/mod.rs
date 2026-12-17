@@ -264,6 +264,7 @@ mod tests {
         let settings = db.load_settings().unwrap();
         assert!(settings.sidebar_visible);
         assert!(settings.show_vlc_button);
+        assert!(settings.show_new_post_tags);
         assert_eq!(settings.volume, 1.0);
         assert!(!settings.hide_file_tags);
         assert!(!settings.hide_source_tags);
@@ -273,6 +274,7 @@ mod tests {
         let changed = AppSettings {
             sidebar_visible: false,
             show_vlc_button: false,
+            show_new_post_tags: false,
             volume: 0.4,
             playback_speed: 1.25,
             download_dir: String::new(),
@@ -286,6 +288,7 @@ mod tests {
         let loaded = db.load_settings().unwrap();
         assert!(!loaded.sidebar_visible);
         assert!(!loaded.show_vlc_button);
+        assert!(!loaded.show_new_post_tags);
         assert_eq!(loaded.volume, 0.4);
         assert_eq!(loaded.playback_speed, 1.25);
         assert!(loaded.hide_file_tags);

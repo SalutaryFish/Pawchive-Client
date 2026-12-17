@@ -45,6 +45,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showVlcButton: true,
   transcodeMedia: false,
   loadAheadPages: 1,
+  showNewPostTags: true,
   showCreatorUpdated: false,
   showOfflineLibrary: false,
   hideFileTags: false,

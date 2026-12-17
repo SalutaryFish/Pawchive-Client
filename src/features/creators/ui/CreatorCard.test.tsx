@@ -73,6 +73,21 @@ describe("content cards", () => {
     }
   });
 
+  it("skips the favorite update badge and lookup when new post tags are hidden", () => {
+    acknowledgeFavorite(creator.service, creator.id, 1699999999);
+    const check = vi.spyOn(api, "getCreatorPosts").mockResolvedValue({
+      items: [], offset: 0, hasMore: false,
+    });
+    try {
+      useAppStore.setState({ settings: { ...DEFAULT_SETTINGS, showNewPostTags: false } });
+      wrapper(<CreatorCard creator={{ ...creator, is_favorite: true }} />);
+      expect(screen.queryByText(/^(Updated|New posts)$/)).toBeNull();
+      expect(check).not.toHaveBeenCalled();
+    } finally {
+      forgetFavorite(creator.service, creator.id);
+    }
+  });
+
   it("renders creator metadata and opens the profile", () => {
     useAppStore.setState({
       settings: { ...DEFAULT_SETTINGS, postCardSize: "small" },

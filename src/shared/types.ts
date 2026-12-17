@@ -270,6 +270,7 @@ export interface AppSettings {
   showVlcButton: boolean;
   transcodeMedia: boolean;
   loadAheadPages: number;
+  showNewPostTags: boolean;
   showCreatorUpdated: boolean;
   showOfflineLibrary: boolean;
   hideFileTags: boolean;

@@ -56,11 +56,12 @@ function CreatorCardBody({ creator }: { creator: CreatorSummary }) {
     (state) => state.settings.showCreatorUpdated,
   );
   const favorite = useFavoriteCreator(creator);
+  const showNewPostTags = useAppStore((state) => state.settings.showNewPostTags);
   const hasUpdates = hasFavoriteUpdate(creator);
   useEffect(() => {
     if (creator.is_favorite && !hasUpdates) acknowledgeFavorite(creator.service, creator.id, creator.updated);
   }, [creator, hasUpdates]);
-  const updateBadge = hasUpdates ? <FavoriteUpdate creator={creator} /> : null;
+  const updateBadge = showNewPostTags && hasUpdates ? <FavoriteUpdate creator={creator} /> : null;
 
   const open = () =>
     navigate({

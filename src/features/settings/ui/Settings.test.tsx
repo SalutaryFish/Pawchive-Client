@@ -102,6 +102,11 @@ describe("settings", () => {
   it("saves the tag visibility toggles", async () => {
     wrapper(<SettingsPage />);
 
+    fireEvent.click(await screen.findByRole("switch", { name: "Show new post tags" }));
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ showNewPostTags: false }),
+    ));
+
     fireEvent.click(
       await screen.findByRole("switch", { name: "Hide file tags" }),
     );

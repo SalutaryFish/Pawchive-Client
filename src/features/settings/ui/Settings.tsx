@@ -616,6 +616,13 @@ export function SettingsPage() {
             />
             <Toggle
               compact
+              checked={settings.showNewPostTags}
+              onChange={(checked) => void saveSettings({ showNewPostTags: checked })}
+              label="Show new post tags"
+              description="Show New posts and Updated badges on favorite creator cards."
+            />
+            <Toggle
+              compact
               checked={settings.hideFileTags}
               onChange={(checked) =>
                 void saveSettings({ hideFileTags: checked })

@@ -10,6 +10,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Show or hide the New posts and Updated badges on favorite creator cards in Settings → Layout.
+
 - On mobile, offer Open in VLC instead of Retry for unsupported media. Disable it in Settings → Player → Show VLC button.
 - Prefetch the next media ranges while the current one plays, with a bounded
   read-ahead buffer that uses smaller limits on mobile.
