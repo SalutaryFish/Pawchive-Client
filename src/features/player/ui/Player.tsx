@@ -95,12 +95,10 @@ export function Player() {
   // Never pass the outgoing URL to the new item's playback effect.
   const itemId = item?.id;
   const source = resolved && resolved.id === itemId ? resolved.url : null;
-  useMediaLease(source);
   const setSource = useCallback((url: string | null) => {
     setResolved(itemId && url ? { id: itemId, url } : null);
   }, [itemId]);
   const progressKey = item ? playbackProgressKey(item) : null;
-  const playVlc = useVlc(source, item, videoRef, settings.showVlcButton);
   const progressKeys = useMemo(
     () =>
       [...new Set([progressKey, item?.filePath, item?.localPath])].filter(
@@ -118,7 +116,7 @@ export function Player() {
     setPlaying,
   });
   const pendingSeek = useSeekEvent(videoRef, loadedItemRef);
-  const { onLoadedMetadata, onLoadedData, onError, retry } = useMediaSource({
+  const { onLoadedMetadata, onLoadedData, onError, retry, codecFailure, dismissVlc } = useMediaSource({
     item,
     videoRef,
     pendingSeek,
@@ -135,6 +133,10 @@ export function Player() {
     setPlaying,
     startTranscode,
   });
+  useMediaLease(source ?? codecFailure?.url ?? null);
+  const playVlc = useVlc(
+    codecFailure?.url ?? null, item, settings.showVlcButton, () => dismissVlc(codecFailure),
+  );
   const { saveProgress, onTimeUpdate, onProgress } = usePlaybackProgress({
     item,
     videoRef,
@@ -545,7 +547,6 @@ export function Player() {
       onToggleQueue={() => setShowQueue((value) => !value)}
       onAddToPlaylist={openPlaylistPicker}
       fullscreen={fullscreen}
-      onVlc={error ? undefined : playVlc}
       onTogglePicture={!isAudio && videoReady && canFloat(videoRef.current) ? () => {
         const video = videoRef.current;
         if (video) void togglePicture(video).catch(() =>

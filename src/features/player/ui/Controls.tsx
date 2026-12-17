@@ -261,7 +261,6 @@ export function ExpandedControls({
   onToggleQueue,
   onAddToPlaylist,
   fullscreen,
-  onVlc,
   onTogglePicture,
   onToggleFullscreen,
   onOpenPost,
@@ -289,7 +288,6 @@ export function ExpandedControls({
   onToggleQueue: () => void;
   onAddToPlaylist: () => void;
   fullscreen: boolean;
-  onVlc?: () => void;
   onTogglePicture?: () => void;
   onToggleFullscreen: () => void;
   onOpenPost: () => void;
@@ -338,11 +336,6 @@ export function ExpandedControls({
             className="text-white/70 hover:bg-white/10 hover:text-white"
             onClick={onToggleQueue}
           />
-          {onVlc && (
-            <button type="button" aria-label="Open in VLC" title="Open in VLC"
-              className="h-8 rounded-md px-2 text-xs font-bold text-white/80 hover:bg-white/10"
-              onClick={onVlc}>VLC</button>
-          )}
           {onTogglePicture && (
             <IconButton label="Picture-in-picture" icon={PictureInPicture2}
               size="sm" onClick={onTogglePicture} />

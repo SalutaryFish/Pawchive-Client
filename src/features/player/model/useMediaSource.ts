@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { isIos, isMobile } from "../../../shared/lib/platform";
 import type { QueueItem } from "../../../shared/types";
 import { api } from "../../../shared/api";
 import { useAppStore } from "../../../app/store";
@@ -85,6 +86,8 @@ export function useMediaSource({
   const settings = useAppStore((state) => state.settings);
   const fallbacksRef = useRef<FallbackLog>(emptyFallbackLog());
   const previousItemRef = useRef<string | null>(null);
+  const [codecFailure, setCodecFailure] = useState<{ id: string; url: string } | null>(null);
+  const forceNative = useRef<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
   useLayoutEffect(() => {
@@ -96,7 +99,9 @@ export function useMediaSource({
   }, [item?.id]);
 
   useEffect(() => {
+    setCodecFailure(null);
     if (!item) {
+      forceNative.current = null;
       setSource(null);
       setLoading(false);
       setError(null);
@@ -114,11 +119,28 @@ export function useMediaSource({
     setLoading(true);
     setVideoAspect(null);
     if (previousItemRef.current !== item.id) {
+      forceNative.current = null;
       previousItemRef.current = item.id;
       resumeRef.current = 0;
     }
     loadedItemRef.current = null;
     videoRef.current?.pause();
+
+    const loadSource = (url: string) => {
+      const video = videoRef.current;
+      // Avoid loading the whole file to probe a container WebKit rejects.
+      // An explicit retry still lets WebKit try mislabeled downloads.
+      if (isIos && video && forceNative.current !== item.id &&
+          /\.mkv$/i.test(item.fileName) && !isHlsUrl(item.url) && !isHlsUrl(url) &&
+          !video.canPlayType("video/x-matroska") && !video.canPlayType("video/matroska")) {
+        setCodecFailure({ id: item.id, url });
+        setError("This device does not report support for MKV video.");
+        setLoading(false);
+        setPlaying(false);
+        return;
+      }
+      setSource(url);
+    };
 
     const loadRemote = () => {
       if (item.offlineOnly) {
@@ -137,7 +159,7 @@ export function useMediaSource({
           requestController.signal,
         )
           .then((media) => {
-            if (!cancelled) setSource(media.url);
+            if (!cancelled) loadSource(media.url);
           })
           .catch((validationError) => {
             if (cancelled) return;
@@ -154,7 +176,7 @@ export function useMediaSource({
       void api
         .validateMedia(item.url)
         .then((url) => {
-          if (!cancelled) setSource(url);
+          if (!cancelled) loadSource(url);
         })
         .catch((validationError) => {
           if (cancelled) return;
@@ -170,7 +192,7 @@ export function useMediaSource({
       void api
         .localMediaUrl(item.localPath)
         .then((url) => {
-          if (!cancelled) setSource(url);
+          if (!cancelled) loadSource(url);
         })
         .catch(() => {
           if (!cancelled) loadRemote();
@@ -187,7 +209,7 @@ export function useMediaSource({
         .then((cached) => {
           if (cancelled) return;
           if (cached) {
-            setSource(cached);
+            loadSource(cached);
             return;
           }
           loadRemote();
@@ -213,11 +235,13 @@ export function useMediaSource({
     setLoading,
     setSource,
     setVideoAspect,
+    setPlaying,
     videoRef,
     reloadToken,
   ]);
 
   const retry = useCallback(() => {
+    forceNative.current = item?.id ?? null;
     const video = videoRef.current;
     if (video && matchesSource(video, source) && Number.isFinite(video.currentTime) && video.currentTime > 0) {
       resumeRef.current = video.currentTime;
@@ -226,7 +250,7 @@ export function useMediaSource({
     setError(null);
     setLoading(true);
     setReloadToken((value) => value + 1);
-  }, [fallbacksRef, resumeRef, setError, setLoading, source, videoRef]);
+  }, [item?.id, fallbacksRef, resumeRef, setError, setLoading, source, videoRef]);
 
   const onLoadedMetadata = useCallback(() => {
     const video = videoRef.current;
@@ -270,12 +294,13 @@ export function useMediaSource({
 
   const onError = useCallback(() => {
     if (!matchesSource(videoRef.current, source)) return;
+    const code = videoRef.current?.error?.code;
     const action = decideSourceRecovery({
-      code: videoRef.current?.error?.code,
+      code,
       item,
       source,
       attempts: triedFallbacks(fallbacksRef.current, item?.id),
-      transcodeEnabled: settings.transcodeMedia,
+      transcodeEnabled: !isMobile && settings.transcodeMedia,
     });
 
     const fail = (finalMessage: string) => {
@@ -293,6 +318,15 @@ export function useMediaSource({
     };
 
     if (action.type === "ignore") return;
+    // Code 4 can also mean an expired URL. Preserve network recovery for
+    // ambiguous sources and the HLS-to-file fallback before offering VLC.
+    if (isMobile && item && source && action.type !== "hls" && !isHlsUrl(source) &&
+        (code === 3 || (code === 4 && (action.type === "fail" || /\.mkv$/i.test(item.fileName))))) {
+      videoRef.current?.pause();
+      setCodecFailure({ id: item.id, url: source });
+      fail("This device could not decode the media format.");
+      return;
+    }
     if (item?.offlineOnly && action.type !== "local") {
       fail("The local file cannot be played offline.");
       return;
@@ -410,5 +444,10 @@ export function useMediaSource({
     if (matchesSource(videoRef.current, source)) setVideoReady(true);
   };
 
-  return { onLoadedMetadata, onLoadedData, onError, retry };
+  return {
+    onLoadedMetadata, onLoadedData, onError, retry,
+    codecFailure: codecFailure?.id === item?.id ? codecFailure : null,
+    dismissVlc: (failure: typeof codecFailure) =>
+      setCodecFailure(current => current === failure ? null : current),
+  };
 }

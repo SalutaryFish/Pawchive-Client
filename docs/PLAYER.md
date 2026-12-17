@@ -64,11 +64,13 @@ intentionally out of scope for this no-bundle path.
 ## Open in VLC
 
 On Android and iOS, **Settings → Player → Show VLC button** is on by default.
-Turn it off to hide both VLC actions.
+If the player cannot decode a file, **Open in VLC** replaces **Retry**.
+Install VLC separately. Retry remains available for connection failures,
+when the setting is off, or if the handoff fails. Progress stays in VLC.
 
-Install VLC on Android or iOS. Expand the player and tap **Open in VLC**.
-This option also appears after a playback error when a file source is
-available. Pawchive pauses playback. Progress in VLC stays in VLC.
+For MKV files, iOS checks the system player's Matroska support before loading
+the video. If neither MIME type is supported, it shows the format error
+immediately after source resolution. Retry bypasses this check.
 
 Public Pawchive files open directly. Pawchive keeps signed links, provider
 credentials and decryption keys private.

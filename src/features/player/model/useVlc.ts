@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from "react";
+import { useRef } from "react";
 import { useAppStore } from "../../../app/store";
 import { api } from "../../../shared/api";
 import { isMobile } from "../../../shared/lib/platform";
@@ -9,8 +9,8 @@ import { usePlayerStore } from "./store";
 export function useVlc(
   source: string | null,
   item: QueueItem | null,
-  videoRef: RefObject<HTMLVideoElement | null>,
   enabled: boolean,
+  onFailure: () => void,
 ) {
   const busy = useRef(false);
   if (!enabled || !isMobile || !source || !item) return undefined;
@@ -27,9 +27,6 @@ export function useVlc(
     const state = usePlayerStore.getState();
     if (busy.current || state.currentId !== item.id) return;
     busy.current = true;
-    const video = videoRef.current;
-    state.setPlaying(false);
-    video?.pause();
     try {
       await api.openInVlc(url, localPath, item.mediaKind === "audio");
     } catch (error) {
@@ -38,9 +35,7 @@ export function useVlc(
       useAppStore.getState().toast("error", "Could not open VLC", download
         ? "Download this file in Pawchive, then open it in VLC from Downloads."
         : "Check that VLC is installed and the file is available.");
-      if (state.playing && videoRef.current === video && video?.getAttribute("src") === source) {
-        state.setPlaying(true);
-      }
+      onFailure();
     } finally {
       busy.current = false;
     }

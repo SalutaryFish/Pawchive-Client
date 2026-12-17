@@ -11,9 +11,10 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => undefined),
 }));
 
-const device = vi.hoisted(() => ({ mobile: false }));
+const device = vi.hoisted(() => ({ mobile: false, ios: false }));
 vi.mock("../../../shared/lib/platform", async (original) => ({
   ...await original<typeof import("../../../shared/lib/platform")>(),
+  get isIos() { return device.ios; },
   get isMobile() { return device.mobile; },
 }));
 
@@ -71,6 +72,7 @@ describe("player", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     device.mobile = false;
+    device.ios = false;
     clearProgressCache();
     useAppStore.setState({
       toasts: [],
@@ -107,41 +109,65 @@ describe("player", () => {
     expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
   });
 
-  it("pauses playback and hands a download to the mobile VLC app", async () => {
+  it("keeps VLC out of normal controls and network errors", async () => {
+    device.mobile = true;
+    const url = "http://127.0.0.1:1/media/leased";
+    vi.mocked(api.localMediaUrl).mockResolvedValue(url);
+    usePlayerStore.setState({ queue: [localItem], currentId: localItem.id, expanded: true });
+    render(<Player />);
+    const video = document.querySelector("video")!;
+    await waitFor(() => expect(video.src).toBe(url));
+    expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
+    Object.defineProperty(video, "error", { configurable: true, value: { code: 2 } });
+    fireEvent.error(video);
+    await waitFor(() => expect(api.localMediaUrl).toHaveBeenCalledTimes(2));
+    fireEvent.error(video);
+    await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
+  });
+
+  it("offers VLC without loading an MKV when iOS reports no Matroska support", async () => {
+    device.mobile = device.ios = true;
+    const mkv = { ...item, fileName: "clip.MKV", url: item.url.replace(".mp4", ".mkv") };
+    vi.mocked(api.validateMedia).mockResolvedValueOnce(mkv.url);
+    usePlayerStore.setState({ queue: [mkv], expanded: true });
+    render(<Player />);
+    const button = await screen.findByRole("button", { name: "Open in VLC" });
+    expect(document.querySelector("video")?.getAttribute("src")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(api.openInVlc).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(api.openInVlc).toHaveBeenCalledWith(mkv.url, null, false);
+  });
+
+  it("lets iOS try MKV files when the player reports support", async () => {
+    device.mobile = device.ios = true;
+    const canPlay = vi.spyOn(HTMLMediaElement.prototype, "canPlayType")
+      .mockImplementation(type => type === "video/matroska" ? "maybe" : "");
+    try {
+      usePlayerStore.setState({ queue: [{ ...item, fileName: "clip.mkv" }], expanded: true });
+      render(<Player />);
+      await waitFor(() => expect(document.querySelector("video")?.src).toBe(item.url));
+      expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
+    } finally {
+      canPlay.mockRestore();
+    }
+  });
+
+  it("hands a downloaded file to VLC only after a decode error", async () => {
     device.mobile = true;
     const url = "http://127.0.0.1:1/media/leased";
     vi.mocked(api.localMediaUrl).mockResolvedValueOnce(url);
-    vi.mocked(api.openInVlc).mockResolvedValueOnce(undefined);
     usePlayerStore.setState({ queue: [localItem], currentId: localItem.id, expanded: true });
     render(<Player />);
+    const video = document.querySelector("video")!;
+    await waitFor(() => expect(video.src).toBe(url));
+    Object.defineProperty(video, "error", { configurable: true, value: { code: 3 } });
+    fireEvent.error(video);
     fireEvent.click(await screen.findByRole("button", { name: "Open in VLC" }));
-    await waitFor(() => expect(api.openInVlc).toHaveBeenCalledWith(url, localItem.localPath, false));
+    expect(api.localMediaUrl).toHaveBeenCalledTimes(1);
+    expect(api.openInVlc).toHaveBeenCalledWith(url, localItem.localPath, false);
     expect(usePlayerStore.getState().playing).toBe(false);
-    expect(api.resolveMedia).not.toHaveBeenCalled();
-  });
-
-  it("passes a public archive URL to the mobile bridge only on request", async () => {
-    device.mobile = true;
-    usePlayerStore.setState({ expanded: true });
-    render(<Player />);
-    await screen.findByRole("button", { name: "Open in VLC" });
-    const settings = useAppStore.getState().settings;
-    act(() => useAppStore.setState({ settings: { ...settings, showVlcButton: false } }));
-    expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
-    act(() => useAppStore.setState({ settings }));
-    expect(api.openInVlc).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Open in VLC" }));
-    expect(api.openInVlc).toHaveBeenCalledWith(item.url, null, false);
-  });
-
-  it("resumes the same item when VLC is missing on mobile", async () => {
-    device.mobile = true;
-    vi.mocked(api.openInVlc).mockRejectedValueOnce({ code: "playback" });
-    usePlayerStore.setState({ expanded: true });
-    render(<Player />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open in VLC" }));
-    await waitFor(() => expect(useAppStore.getState().toasts[0]?.message).toContain("VLC is installed"));
-    expect(usePlayerStore.getState().playing).toBe(true);
   });
 
   it("keeps the current loopback file leased while paused and releases it on close", async () => {
@@ -659,7 +685,7 @@ describe("player", () => {
     device.mobile = true;
     const url = "http://127.0.0.1:1/media/download";
     const local = { ...localItem, offlineOnly: true };
-    vi.mocked(api.localMediaUrl).mockResolvedValueOnce(url).mockResolvedValueOnce(url);
+    vi.mocked(api.localMediaUrl).mockResolvedValueOnce(url);
     vi.mocked(api.openInVlc).mockRejectedValueOnce(new Error("unplayable"));
     usePlayerStore.setState({ queue: [local], currentId: local.id, expanded: true });
     render(<Player />);
@@ -667,15 +693,16 @@ describe("player", () => {
     await waitFor(() => expect(video.src).toBe(url));
     Object.defineProperty(video, "error", { configurable: true, value: { code: 3 } });
     fireEvent.error(video);
-    await waitFor(() => expect(api.localMediaUrl).toHaveBeenCalledTimes(2));
-    fireEvent.error(video);
-    await screen.findByRole("button", { name: "Retry" });
+    await screen.findByRole("button", { name: "Open in VLC" });
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     const settings = useAppStore.getState().settings;
     act(() => useAppStore.setState({ settings: { ...settings, showVlcButton: false } }));
     expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     act(() => useAppStore.setState({ settings }));
     fireEvent.click(screen.getByRole("button", { name: "Open in VLC" }));
-    await waitFor(() => expect(api.openInVlc).toHaveBeenCalledTimes(1));
+    await screen.findByRole("button", { name: "Retry" });
+    expect(api.openInVlc).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(api.resolveMedia).not.toHaveBeenCalled();
   });

@@ -168,12 +168,13 @@ export function PlayerStage({
             {error}
           </p>
           <div className="flex items-center gap-2">
-            {expanded && onVlc && (
+            {onVlc ? (
               <Button size="sm" onClick={onVlc}>Open in VLC</Button>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={onRetry}>
+                <RotateCcw className="h-3.5 w-3.5" /> Retry
+              </Button>
             )}
-            <Button variant="secondary" size="sm" onClick={onRetry}>
-              <RotateCcw className="h-3.5 w-3.5" /> Retry
-            </Button>
           </div>
         </div>
       ) : null}

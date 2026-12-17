@@ -10,7 +10,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Open media in the installed VLC app on Android and iOS from the expanded player or after a playback error. Hide both options in Settings → Player → Show VLC button.
+- On mobile, offer Open in VLC instead of Retry for unsupported media. Disable it in Settings → Player → Show VLC button.
 - Prefetch the next media ranges while the current one plays, with a bounded
   read-ahead buffer that uses smaller limits on mobile.
 - Decrypt Proton Drive blocks concurrently by grouping block reads, and tune
@@ -30,6 +30,8 @@ project follows [Semantic Versioning](https://semver.org/).
   library entries. Copy media files separately.
 
 ### Fixed
+
+- Detect unsupported MKV files on iOS before starting a long playback attempt.
 
 - Stop the Android download service on timeout and return expired iOS background tasks. Resume background support for pending transfers when the app reopens.
 - Update the OpenPGP dependencies used by Proton Drive to address three RustSec advisories.

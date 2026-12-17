@@ -520,7 +520,7 @@ export function SettingsPage() {
                 checked={settings.showVlcButton}
                 onChange={(checked) => void saveSettings({ showVlcButton: checked })}
                 label="Show VLC button"
-                description="Offer Open in VLC in the expanded player and after playback errors."
+                description="Replace Retry with Open in VLC when the player cannot decode a file."
               />
             )}
             {!isMobile && transcodeAvailable.data ? (
