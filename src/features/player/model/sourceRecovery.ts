@@ -28,11 +28,13 @@ export interface SourceFailure {
   source: string | null;
   attempts: TriedFallbacks;
   transcodeEnabled: boolean;
+  cacheStream?: boolean;
 }
 
 export type RecoveryAction =
   | { type: "ignore" }
   | { type: "hls"; url: string }
+  | { type: "direct"; url: string }
   | { type: "local"; localPath: string }
   | { type: "provider"; url: string }
   | { type: "proxy"; url: string; providerUrl: string }
@@ -84,6 +86,7 @@ export function decideSourceRecovery({
   source,
   attempts,
   transcodeEnabled,
+  cacheStream,
 }: SourceFailure): RecoveryAction {
   // A queued item starts with no source while its URL is still resolving. A
   // late error from the outgoing element must not fail the incoming item.
@@ -98,6 +101,14 @@ export function decideSourceRecovery({
     !attempts.hls
   ) {
     return { type: "hls", url: item.downloadUrl };
+  }
+
+  // An opt-in cache stream has already tried the proxy. Preserve the
+  // original direct playback path without cycling back to the proxy.
+  if (cacheStream && item && !item.offlineOnly && !item.localPath &&
+      !needsMediaResolution(item.url) && isLoopbackSource(source) &&
+      !attempts.proxy && canProxyAfter(code)) {
+    return { type: "direct", url: item.url };
   }
 
   const recoverable = isRecoverable(code);

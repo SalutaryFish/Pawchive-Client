@@ -123,93 +123,27 @@ describe("image viewer source", () => {
     cacheMedia.mockRestore();
   });
 
-  it("replaces the thumbnail with the fetched full image", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(new Uint8Array([0xff, 0xd8, 0xff]), {
-        headers: {
-          "content-type": "image/jpeg",
-          "content-length": "3",
-        },
-      }),
-    );
+  it("lets the image element stream the original across equal rerenders", () => {
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-
-    const { result } = renderHook(() =>
-      useImageViewerSource({ image, cacheMedia: false }),
-    );
-
-    expect(result.current.displaySrc).toBe(image.thumbnailUrl);
-    await waitFor(() => expect(result.current.displaySrc).toBe("blob:test"));
-    expect(fetchMock).toHaveBeenCalledWith(
-      image.url,
-      expect.objectContaining({ cache: "force-cache" }),
-    );
-  });
-
-  it("keeps the full image when the parent rebuilds an equal attachment", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(new Uint8Array([0xff, 0xd8, 0xff]), {
-          headers: {
-            "content-type": "image/jpeg",
-            "content-length": "3",
-          },
-        }),
-      ),
-    );
-
     const { result, rerender } = renderHook(
-      ({ current }) =>
-        useImageViewerSource({ image: current, cacheMedia: false }),
+      ({ current }) => useImageViewerSource({ image: current, cacheMedia: false }),
       { initialProps: { current: image } },
     );
-    await waitFor(() => expect(result.current.displaySrc).toBe("blob:test"));
-
-    rerender({ current: { ...image } });
-
-    expect(result.current.displaySrc).toBe("blob:test");
-  });
-
-  it("tries the full URL when the full-image request is rejected", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response("blocked", { status: 403 })),
-    );
-
-    const { result } = renderHook(() =>
-      useImageViewerSource({ image, cacheMedia: false }),
-    );
-
-    expect(result.current.displaySrc).toBe(image.thumbnailUrl);
-    await waitFor(() => expect(result.current.displaySrc).toBe(image.url));
-  });
-
-  it("tries the full URL before falling back to the thumbnail", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(new Uint8Array([0xff, 0xd8, 0xff]), {
-          headers: {
-            "content-type": "image/jpeg",
-            "content-length": "3",
-          },
-        }),
-      ),
-    );
-
-    const { result } = renderHook(() =>
-      useImageViewerSource({ image, cacheMedia: false }),
-    );
-    await waitFor(() => expect(result.current.displaySrc).toBe("blob:test"));
-
-    act(() => result.current.handleImageError());
     expect(result.current.displaySrc).toBe(image.url);
-
+    rerender({ current: { ...image } });
+    expect(result.current.displaySrc).toBe(image.url);
+    expect(fetchMock).not.toHaveBeenCalled();
     act(() => result.current.handleImageError());
     expect(result.current.displaySrc).toBe(image.thumbnailUrl);
-
     act(() => result.current.handleImageError());
     expect(result.current.failed).toBe(true);
+  });
+
+  it("falls back to native loading after a failed cache request", async () => {
+    const cache = vi.spyOn(api, "cacheMedia").mockRejectedValue(new Error("unavailable"));
+    const { result } = renderHook(() => useImageViewerSource({ image, cacheMedia: true }));
+    await waitFor(() => expect(result.current.displaySrc).toBe(image.url));
+    cache.mockRestore();
   });
 });

@@ -23,7 +23,7 @@ pub fn cache_dir(state: &AppState) -> PathBuf {
     state.app_data_dir.join("media-cache")
 }
 
-fn cache_path(state: &AppState, raw: &str) -> AppResult<PathBuf> {
+pub(super) fn cache_path(state: &AppState, raw: &str) -> AppResult<PathBuf> {
     let url = Url::parse(raw)?;
     let mut hasher = Sha256::new();
     hasher.update(url.as_str().as_bytes());
@@ -62,7 +62,7 @@ fn url_hash(raw: &str) -> AppResult<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-fn remote_cache_path(
+pub(super) fn remote_cache_path(
     state: &AppState,
     raw: &str,
     media: &crate::infra::providers::remote::RemoteMedia,

@@ -96,20 +96,20 @@ playback do not make a second metadata request for every file in the folder.
 
 ## Source recovery
 
-A media-element error goes through one ordered policy in
-`src/features/player/model/sourceRecovery.ts`:
+The player follows the ordered policy in
+`src/features/player/model/sourceRecovery.ts` when the media element fails.
 
-1. an HLS manifest retries its direct download once;
-2. a downloaded loopback source mints a fresh local URL once;
-3. a provider-backed loopback source re-resolves with the provider cache
-   bypassed once;
-4. a direct HTTPS source goes through the loopback proxy once;
-5. codec failures transcode when **Convert unsupported media** is enabled;
-6. otherwise the player reports the failure and offers Retry.
+1. An HLS manifest retries its direct download.
+2. If caching routed a direct file through loopback first, retry the validated
+   HTTPS URL without returning to the failed proxy.
+3. A downloaded loopback source mints a fresh local URL.
+4. A provider-backed loopback source resolves again, bypassing the provider cache.
+5. A direct HTTPS source tries the loopback proxy if it has not already run.
+6. Codec failures trigger conversion when **Convert unsupported media** is enabled.
+7. Otherwise the player reports the failure and offers Retry.
 
-Each fallback is tried at most once per item, and the current playback position
-is preserved across the switch. The hook executes the action; it does not decide
-the order.
+The player tries each fallback at most once per item and preserves the
+playback position across the switch.
 
 ## Consequences
 

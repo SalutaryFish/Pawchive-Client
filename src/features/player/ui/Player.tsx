@@ -9,7 +9,6 @@ import { isIos, isMobile } from "../../../shared/lib/platform";
 import { navigate } from "../../../shared/lib/router";
 import { useAppStore } from "../../../app/store";
 import {
-  isMegaFileUrl,
   isPlayableMediaKind,
   playbackProgressKey,
 } from "../model/queue";
@@ -29,7 +28,6 @@ import { usePlayerKeyboard } from "../model/usePlayerKeyboard";
 import { useSeekEvent } from "../model/useSeekEvent";
 import { useFullscreen } from "../model/useFullscreen";
 import { useMediaSource } from "../model/useMediaSource";
-import { isHlsUrl } from "../model/sourceRecovery";
 import { usePlaybackProgress } from "../model/usePlaybackProgress";
 import { useVlc } from "../model/useVlc";
 import { useTranscode } from "../model/useTranscode";
@@ -133,6 +131,32 @@ export function Player() {
     setPlaying,
     startTranscode,
   });
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !source?.startsWith("http://127.0.0.1:")) return;
+    let lastBand = -1;
+    const report = () => {
+      if (video.src !== source || (video.currentSrc && video.currentSrc !== source)) return;
+      let ahead = 0;
+      const ranges = video.buffered;
+      for (let i = 0; !video.seeking && i < ranges.length; i++) {
+        if (ranges.start(i) <= video.currentTime && video.currentTime < ranges.end(i)) {
+          ahead = Math.floor((ranges.end(i) - video.currentTime) / (video.playbackRate || 1));
+          break;
+        }
+      }
+      const band = video.paused || ahead >= 20 ? 2 : ahead >= 4 ? 1 : 0;
+      if (lastBand === band) return;
+      lastBand = band;
+      void api.reportMediaBuffer(source, video.paused ? 20 : Math.min(254, ahead)).catch(() => {
+        lastBand = -1;
+      });
+    };
+    const events = ["timeupdate", "progress", "waiting", "seeking", "play", "pause"];
+    events.forEach((name) => video.addEventListener(name, report));
+    return () => events.forEach((name) => video.removeEventListener(name, report));
+  }, [source, videoRef]);
+
   useMediaLease(source ?? codecFailure?.url ?? null);
   const playVlc = useVlc(
     codecFailure?.url ?? null, item, settings.showVlcButton, () => dismissVlc(codecFailure),
@@ -461,16 +485,6 @@ export function Player() {
       onEnded={() => {
         if (loadedItemRef.current !== item.id) return;
         saveProgress();
-        const cacheUrl = item.downloadUrl ?? item.url;
-        if (
-          settings.cacheMedia &&
-          !isHlsUrl(item.url) &&
-          !isMegaFileUrl(cacheUrl) &&
-          cacheUrl.startsWith("https://") &&
-          !item.localPath
-        ) {
-          void api.cacheMedia(cacheUrl).catch(() => undefined);
-        }
         const state = usePlayerStore.getState();
         const index = state.queue.findIndex(
           (entry) => entry.id === state.currentId,

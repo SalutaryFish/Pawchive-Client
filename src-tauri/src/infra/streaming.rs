@@ -2,7 +2,8 @@
 //! transfers: bounded read-ahead, adaptive fetch concurrency and playback
 //! priority over background work.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const MIB: u64 = 1024 * 1024;
@@ -100,13 +101,22 @@ const RATE_ALPHA: f64 = 0.5;
 /// enough; when playback would outrun a connection, more are scheduled ahead.
 #[derive(Debug, Default)]
 pub struct BandwidthController {
+    buffer: Option<Arc<AtomicU8>>,
     fetch_rate: Option<f64>,
     playback_rate: Option<f64>,
 }
 
 impl BandwidthController {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_buffer(buffer: Arc<AtomicU8>) -> Self {
+        Self {
+            buffer: Some(buffer),
+            ..Self::default()
+        }
     }
 
     pub fn observe_fetch(&mut self, bytes: u64, elapsed: Duration) {
@@ -135,7 +145,16 @@ impl BandwidthController {
     /// known, prefetch two chunks so parallelism starts immediately.
     pub fn target_inflight(&self, max_inflight: usize) -> usize {
         let max_inflight = max_inflight.max(1);
-        match (self.fetch_rate, self.playback_rate) {
+        // Zero means the player has not reported yet. Otherwise the
+        // value is one plus seconds ahead in the current contiguous range.
+        let level = self
+            .buffer
+            .as_ref()
+            .map_or(0, |v| v.load(Ordering::Relaxed));
+        if level >= 21 {
+            return 1;
+        }
+        let target = match (self.fetch_rate, self.playback_rate) {
             (Some(fetch), Some(play)) if fetch > 0.0 => {
                 // Two times headroom over the current playback rate so the
                 // read-ahead buffer grows instead of only keeping up.
@@ -147,6 +166,11 @@ impl BandwidthController {
                 }
             }
             _ => max_inflight.min(2),
+        };
+        match level {
+            1..=4 => target.max(2).min(max_inflight),
+            5..=20 => target.min(2),
+            _ => target,
         }
     }
 }
@@ -247,6 +271,19 @@ mod tests {
         assert_eq!(window.reserved(), 0);
         // A single oversized chunk still fits so a stream cannot deadlock.
         assert!(window.can_schedule(16, 1));
+    }
+
+    #[test]
+    fn player_buffer_limits_socket_bursts() {
+        let level = Arc::new(AtomicU8::new(1));
+        let mut controller = BandwidthController::with_buffer(level.clone());
+        controller.observe_fetch(MIB, Duration::from_secs(1));
+        controller.observe_playback(MIB, Duration::from_millis(2));
+        assert_eq!(controller.target_inflight(4), 4);
+        level.store(10, Ordering::Relaxed);
+        assert_eq!(controller.target_inflight(4), 2);
+        level.store(21, Ordering::Relaxed);
+        assert_eq!(controller.target_inflight(4), 1);
     }
 
     #[test]

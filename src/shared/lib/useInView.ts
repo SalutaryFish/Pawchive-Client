@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export function useInView<T extends Element>(rootMargin = "240px") {
+export function useInView<T extends Element>(rootMargin = "240px", once = true) {
   const ref = useRef<T>(null);
   const [inView, setInView] = useState(false);
 
@@ -13,10 +13,9 @@ export function useInView<T extends Element>(rootMargin = "240px") {
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setInView(true);
-          observer.disconnect();
-        }
+        const visible = entries[entries.length - 1]?.isIntersecting ?? false;
+        setInView(visible);
+        if (visible && once) observer.disconnect();
       },
       {
         root: document.getElementById("main-scroll"),
@@ -25,7 +24,7 @@ export function useInView<T extends Element>(rootMargin = "240px") {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [rootMargin]);
+  }, [rootMargin, once]);
 
   return { ref, inView };
 }

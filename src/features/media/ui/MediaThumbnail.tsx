@@ -1,3 +1,4 @@
+import { rememberDimensions } from "../model/metadata";
 import {
   Download,
   FileText,
@@ -195,7 +196,11 @@ export const MediaThumbnail = memo(function MediaThumbnail({
           imageLoaded ? "opacity-100" : "opacity-0",
           className,
         )}
-        onLoad={() => setImageLoaded(true)}
+        onLoad={({ currentTarget }) => {
+          setImageLoaded(true);
+          const key = imageSrc === localUrl ? localPath : imageSrc === mediaUrl ? mediaUrl : null;
+          if (key) rememberDimensions(key, currentTarget.naturalWidth, currentTarget.naturalHeight);
+        }}
         onError={() => {
           if (
             localUrl &&
@@ -238,6 +243,8 @@ export const MediaThumbnail = memo(function MediaThumbnail({
         )}
         onLoadedMetadata={(event) => {
           const video = event.currentTarget;
+          const key = videoSrc === localUrl ? localPath : mediaUrl;
+          if (key) rememberDimensions(key, video.videoWidth, video.videoHeight);
           if (video.duration > 0 && video.currentTime === 0) {
             try {
               video.currentTime = Math.min(0.1, video.duration);

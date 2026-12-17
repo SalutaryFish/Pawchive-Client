@@ -724,13 +724,20 @@ pub async fn resolve_media(
     state: State<'_, AppState>,
     url: String,
     refresh: Option<bool>,
+    request_id: Option<String>,
+    cache_playback: Option<bool>,
 ) -> AppResult<ResolvedMediaInfo> {
     let service = MediaService::new(st(&state));
-    if refresh.unwrap_or(false) {
-        service.resolve_fresh(&url).await
-    } else {
-        service.resolve(&url).await
-    }
+    service
+        .cancellable(
+            request_id,
+            service.resolve(
+                &url,
+                refresh.unwrap_or(false),
+                cache_playback.unwrap_or(false),
+            ),
+        )
+        .await
 }
 
 #[tauri::command]
@@ -809,6 +816,12 @@ pub async fn cache_media(
 }
 
 #[tauri::command]
+pub fn report_media_buffer(state: State<'_, AppState>, url: String, seconds: u8) -> AppResult<()> {
+    state.media_server.report_buffer(&url, seconds);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn set_active_media(state: State<'_, AppState>, urls: Vec<String>) -> AppResult<()> {
     MediaService::new(st(&state)).set_active_media(&urls)
 }
@@ -851,13 +864,28 @@ pub async fn transcode_media(
 pub async fn get_image_dimensions(
     state: State<'_, AppState>,
     url: String,
+    request_id: Option<String>,
+    local_path: Option<String>,
 ) -> AppResult<Option<MediaDimensions>> {
-    MediaService::new(st(&state)).image_dimensions(&url).await
+    let service = MediaService::new(st(&state));
+    service
+        .cancellable(request_id, async {
+            match local_path {
+                Some(path) => service.local_dimensions(path).await,
+                None => service.image_dimensions(&url).await,
+            }
+        })
+        .await
 }
 
 #[tauri::command]
-pub async fn get_media_size(state: State<'_, AppState>, url: String) -> AppResult<Option<u64>> {
-    MediaService::new(st(&state)).size(&url).await
+pub async fn get_media_size(
+    state: State<'_, AppState>,
+    url: String,
+    request_id: Option<String>,
+) -> AppResult<Option<u64>> {
+    let service = MediaService::new(st(&state));
+    service.cancellable(request_id, service.size(&url)).await
 }
 
 #[tauri::command]

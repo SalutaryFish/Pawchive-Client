@@ -5,29 +5,8 @@ import { needsMediaResolution } from "../../player/model/queue";
 import { usePlayerStore } from "../../player/model/store";
 import type { Attachment } from "../../../shared/types";
 
-const CACHE_LIMIT = 512;
-const mediaSizeCache = new Map<string, Promise<number | null>>();
-const resolutionCache = new Map<
-  string,
-  { width: number; height: number } | null
->();
-
-function trimCache<T>(cache: Map<string, T>) {
-  while (cache.size > CACHE_LIMIT) {
-    const first = cache.keys().next().value;
-    if (first === undefined) break;
-    cache.delete(first);
-  }
-}
-
-function mediaSize(url: string): Promise<number | null> {
-  const cached = mediaSizeCache.get(url);
-  if (cached) return cached;
-  const pending = api.getMediaSize(url).catch(() => null);
-  mediaSizeCache.set(url, pending);
-  trimCache(mediaSizeCache);
-  return pending;
-}
+import { useInView } from "../../../shared/lib/useInView";
+import { knownDimensions, knownSize, rememberDimensions, rememberSize, scheduleMetadata } from "../../media/model/metadata";
 
 function videoResolution(
   url: string,
@@ -80,84 +59,53 @@ export function AttachmentMeta({
     height: number;
   } | null>(null);
 
+  const { ref, inView } = useInView<HTMLSpanElement>("240px", false);
+  const { url, kind, localPath, downloadUrl, locked, resolving, unavailable } = attachment;
   useEffect(() => {
-    setSize(null);
-    if (attachment.locked || attachment.resolving || attachment.unavailable) {
-      return;
-    }
-    let cancelled = false;
-    void mediaSize(attachment.downloadUrl ?? attachment.url).then((value) => {
-      if (!cancelled) setSize(value);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    attachment.downloadUrl,
-    attachment.locked,
-    attachment.resolving,
-    attachment.unavailable,
-    attachment.url,
-  ]);
+    const key = localPath || url;
+    const sizeKey = localPath || downloadUrl || url;
+    setSize(knownSize(sizeKey) ?? null);
+    setResolution(knownDimensions(key) ?? null);
+    if (!inView || locked || resolving || unavailable || deferProbe) return;
 
-  useEffect(() => {
-    setResolution(null);
-    if (
-      attachment.unavailable ||
-      attachment.locked ||
-      attachment.resolving ||
-      (attachment.kind !== "video" && attachment.kind !== "image")
-    ) {
-      return;
-    }
-    const controller = new AbortController();
-    const key = `${attachment.kind}:${attachment.url}`;
-    const cached = resolutionCache.get(key);
-    if (cached !== undefined) {
-      setResolution(cached);
-      return;
-    }
-    // Hidden metadata decoders can each open a cloud stream of their own.
-    if (deferProbe) return;
-    const load =
-      attachment.kind === "video"
-        ? (async () => {
-            // Provider pages are HTML, so read dimensions from the resolved
-            // loopback stream instead of the share link.
-            let source = attachment.url;
-            if (needsMediaResolution(source)) {
-              const media = await api.resolveMedia(source).catch(() => null);
-              if (!media || controller.signal.aborted) return null;
-              source = media.url;
-            }
-            return videoResolution(source, controller.signal);
-          })()
-        : api
-            .getImageDimensions(attachment.url)
-            .then((value) => value ?? null)
-            .catch(() => null);
-    void load.then((value) => {
-      if (controller.signal.aborted || !value) return;
-      resolutionCache.set(key, value);
-      trimCache(resolutionCache);
-      setResolution(value);
+    return scheduleMetadata(async (signal) => {
+      let source = url;
+      if (localPath) {
+        source = await api.localMediaUrl(localPath);
+      } else if (kind === "video" && needsMediaResolution(url) && !knownDimensions(key)) {
+        const media = await api.resolveMedia(url, false, signal);
+        if (!media || signal.aborted) return;
+        source = media.url;
+        rememberSize(sizeKey, media.size);
+      }
+      if (signal.aborted) return;
+      setSize(knownSize(sizeKey) ?? null);
+      if (!knownDimensions(key) && (kind === "image" || kind === "video")) {
+        const value = kind === "video"
+          ? await videoResolution(source, signal)
+          : await api.getImageDimensions(url, signal, localPath ?? undefined).catch(() => null);
+        if (signal.aborted) return;
+        if (value) rememberDimensions(key, value.width, value.height);
+      }
+      setResolution(knownDimensions(key) ?? null);
+      if (!knownSize(sizeKey)) {
+        const bytes = localPath
+          ? await fetch(source, { method: "HEAD", signal }).then((response) =>
+              response.ok ? Number(response.headers.get("content-length")) : null)
+          : await api.getMediaSize(sizeKey, signal);
+        if (signal.aborted) return;
+        if (bytes) rememberSize(sizeKey, bytes);
+      }
+      setSize(knownSize(sizeKey) ?? null);
     });
-    return () => controller.abort();
-  }, [
-    attachment.kind,
-    attachment.locked,
-    attachment.resolving,
-    attachment.thumbnailUrl,
-    attachment.unavailable,
-    attachment.url,
-    deferProbe,
-  ]);
+  }, [inView, url, kind, localPath, downloadUrl, locked, resolving, unavailable, deferProbe]);
 
   const parts: string[] = [MEDIA_PROVIDER_LABELS[attachment.provider]];
   if (resolution) parts.push(`${resolution.width}×${resolution.height}`);
   if (size) parts.push(formatBytes(size));
   return (
     <span
+      ref={ref}
       className={cn(
         "mt-0.5 block text-[9px] tabular-nums text-dim",
         className,

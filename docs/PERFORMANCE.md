@@ -114,6 +114,27 @@ decoded frame fell from 171 ms to 152 ms over five alternating runs per
 version. This includes launching FFmpeg. The system webview and live cloud
 providers can have different startup costs.
 
+### Media fetching checks
+
+- On a large post, inspect metadata requests while scrolling. Rows within
+  240 CSS pixels of the viewport can probe metadata. Up to four rows run
+  concurrently on desktop and two on mobile. Leaving the area cancels work.
+  Downloaded media uses local metadata. The image viewer delegates uncached
+  image loading to the webview and shows byte progress during cache fills.
+- With Cache viewed media enabled, play an eligible file smaller than the
+  cache limit. Verify playback produces a complete cache entry and ending
+  playback sends no extra GET. Seeking over a gap should leave no cache
+  entry unless the missing bytes arrive during the same session.
+- Seek while a provider is slow. Disconnecting drops the old request and
+  aborts outstanding prefetch tasks. HTTP and MEGA requests starting at a
+  nonzero offset use 2 MiB chunks. At 4 seconds of contiguous playback
+  ahead, the controller caps parallel fetches at two. At 20 seconds or
+  while paused it uses one. These limits apply to new work.
+- For servers ignoring Range, the loopback server keeps one sequential
+  response and up to 2 MiB of recent data for 15 seconds between reads.
+  Check that nearby probes reuse it. A large backwards seek outside that
+  window can still require another full response from the beginning.
+
 ### Media Range support
 
 The file host supports byte ranges. Verify a media URL with:

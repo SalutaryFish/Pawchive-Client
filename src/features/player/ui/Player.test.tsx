@@ -20,8 +20,10 @@ vi.mock("../../../shared/lib/platform", async (original) => ({
 
 vi.mock("../../../shared/api", () => ({
   api: {
+    cacheMedia: vi.fn().mockResolvedValue(""),
     validateMedia: vi.fn(),
     openInVlc: vi.fn(),
+    reportMediaBuffer: vi.fn().mockResolvedValue(undefined),
     setActiveMedia: vi.fn().mockResolvedValue(undefined),
     getProgress: vi.fn(),
     getCachedMediaUrl: vi.fn().mockResolvedValue(null),
@@ -110,6 +112,53 @@ describe("player", () => {
     expect(video.preload).toBe("auto");
     act(() => usePlayerStore.getState().setPlaying(false));
     expect(video.preload).toBe("metadata");
+  });
+
+  it("does not redownload a completed video to fill the cache", async () => {
+    const settings = useAppStore.getState().settings;
+    useAppStore.setState({ settings: { ...settings, cacheMedia: true } });
+    try {
+      vi.mocked(api.resolveMedia).mockResolvedValueOnce({
+        url: "http://127.0.0.1:1/media/cache", name: "clip.mp4", size: 10, kind: "video", provider: "pawchive",
+      });
+      render(<Player />);
+      const video = document.querySelector("video")!;
+      await waitFor(() => expect(video.getAttribute("src")).toBeTruthy());
+      fireEvent.loadedMetadata(video);
+      Object.defineProperty(video, "buffered", { configurable: true, value: {
+        length: 2, start: (i: number) => i ? 90 : 0, end: (i: number) => i ? 120 : 9,
+      } });
+      video.currentTime = 5;
+      Object.defineProperty(video, "paused", { configurable: true, value: false });
+      fireEvent.progress(video);
+      expect(api.reportMediaBuffer).toHaveBeenCalledWith(video.src, 4);
+      fireEvent.ended(video);
+      expect(api.cacheMedia).not.toHaveBeenCalled();
+      expect(video.src).toContain("/media/cache");
+    } finally {
+      act(() => useAppStore.setState({ settings }));
+    }
+  });
+
+  it("falls back to validated direct playback when cache streaming fails", async () => {
+    const settings = useAppStore.getState().settings;
+    useAppStore.setState({ settings: { ...settings, cacheMedia: true } });
+    try {
+      const url = "http://127.0.0.1:1/media/failed";
+      vi.mocked(api.resolveMedia).mockResolvedValueOnce({
+        url, name: "clip.mp4", size: 10, kind: "video", provider: "pawchive",
+      });
+      render(<Player />);
+      const video = document.querySelector("video")!;
+      await waitFor(() => expect(video.src).toBe(url));
+      fireEvent.error(video);
+      await waitFor(() => expect(video.src).toBe(item.url));
+      expect(api.validateMedia).toHaveBeenCalledWith(item.url);
+      fireEvent.error(video);
+      expect(api.resolveMedia).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => useAppStore.setState({ settings }));
+    }
   });
 
   it("skips the plaintext cache lookup for Proton playback", async () => {

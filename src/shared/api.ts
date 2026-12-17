@@ -394,18 +394,19 @@ export const api = {
     call<void>("forget_provider_password", { url }),
   unlockProviderLink: (url: string) =>
     call<void>("unlock_provider_link", { url }),
-  resolveMedia: (url: string, refresh = false) =>
-    call<ResolvedMedia>("resolve_media", { url, refresh }),
-  getMediaSize: (url: string) =>
-    call<number | null>("get_media_size", { url }),
-  getImageDimensions: (url: string) =>
-    call<{ width: number; height: number } | null>("get_image_dimensions", {
-      url,
-    }),
+  resolveMedia: (url: string, refresh = false, signal?: AbortSignal, cachePlayback = false) =>
+    cancellable(signal, (requestId) => call<ResolvedMedia>("resolve_media", { url, refresh, requestId, cachePlayback })),
+  getMediaSize: (url: string, signal?: AbortSignal) =>
+    cancellable(signal, (requestId) => call<number | null>("get_media_size", { url, requestId })),
+  getImageDimensions: (url: string, signal?: AbortSignal, localPath?: string) =>
+    cancellable(signal, (requestId) => call<{ width: number; height: number } | null>(
+      "get_image_dimensions", { url, requestId, localPath },
+    )),
   getCachedMediaUrl: (url: string) =>
     call<string | null>("get_cached_media_url", { url }),
   cacheMedia: (url: string, requestId?: string) =>
     call<string>("cache_media", { url, requestId }),
+  reportMediaBuffer: (url: string, seconds: number) => call<void>("report_media_buffer", { url, seconds }),
   setActiveMedia: (urls: string[]) => call<void>("set_active_media", { urls }),
   clearMediaCache: () => call<number>("clear_media_cache"),
   canTranscode: () => call<boolean>("can_transcode"),

@@ -274,6 +274,7 @@ pub fn run() {
             commands::get_cached_media_url,
             commands::cache_media,
             commands::set_active_media,
+            commands::report_media_buffer,
             commands::clear_media_cache,
             commands::can_transcode,
             commands::transcode_media,

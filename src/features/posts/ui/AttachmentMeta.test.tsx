@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { usePlayerStore } from "../../player/model/store";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../../../shared/api";
@@ -6,7 +6,7 @@ import type { Attachment } from "../../../shared/types";
 import { AttachmentMeta } from "./AttachmentMeta";
 
 vi.mock("../../../shared/api", () => ({
-  api: { getMediaSize: vi.fn().mockResolvedValue(null), getImageDimensions: vi.fn().mockResolvedValue(null) },
+  api: { localMediaUrl: vi.fn(), getMediaSize: vi.fn().mockResolvedValue(null), getImageDimensions: vi.fn().mockResolvedValue(null) },
 }));
 
 const attachment: Attachment = {
@@ -52,4 +52,46 @@ describe("attachment dimensions", () => {
       create.mockRestore();
     }
   });
+});
+
+it("does not probe offscreen attachments", () => {
+  vi.clearAllMocks();
+  vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+  try {
+    render(<AttachmentMeta attachment={{ ...attachment, kind: "image", url: "https://example.org/off.jpg" }} />);
+    expect(api.getMediaSize).not.toHaveBeenCalled();
+    expect(api.getImageDimensions).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("bounds simultaneous decoders on large posts", () => {
+  const create = vi.spyOn(document, "createElement");
+  try {
+    render(<>{Array.from({ length: 12 }, (_, i) =>
+      <AttachmentMeta key={i} attachment={{ ...attachment, url: attachment.url + i }} />)}</>);
+    expect(create.mock.results.filter(({ value }) => value instanceof HTMLVideoElement).length).toBeLessThanOrEqual(4);
+  } finally {
+    create.mockRestore();
+  }
+});
+
+it("reads downloaded image dimensions and size locally", async () => {
+  const localPath = "/Downloads/image.jpg";
+  const source = "http://127.0.0.1:80/media/download";
+  vi.clearAllMocks();
+  vi.mocked(api.localMediaUrl).mockResolvedValue(source);
+  vi.mocked(api.getImageDimensions).mockResolvedValueOnce({ width: 800, height: 600 });
+  const head = vi.fn().mockResolvedValue(new Response(null, { headers: { "content-length": "1024" } }));
+  vi.stubGlobal("fetch", head);
+  try {
+    const view = render(<AttachmentMeta attachment={{ ...attachment, kind: "image", localPath }} />);
+    await waitFor(() => expect(view.container.textContent).toContain("800×600"));
+    expect(head).toHaveBeenCalledWith(source, expect.objectContaining({ method: "HEAD" }));
+    expect(api.getImageDimensions).toHaveBeenCalledWith(attachment.url, expect.any(AbortSignal), localPath);
+    expect(api.getMediaSize).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

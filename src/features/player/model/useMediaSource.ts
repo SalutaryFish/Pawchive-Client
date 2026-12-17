@@ -1,3 +1,4 @@
+import { rememberDimensions } from "../../media/model/metadata";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { isIos, isMobile } from "../../../shared/lib/platform";
 import type { QueueItem } from "../../../shared/types";
@@ -84,6 +85,7 @@ export function useMediaSource({
 }) {
   const toast = useAppStore((state) => state.toast);
   const settings = useAppStore((state) => state.settings);
+  const cacheStream = useRef<string | null>(null);
   const fallbacksRef = useRef<FallbackLog>(emptyFallbackLog());
   const previousItemRef = useRef<string | null>(null);
   const [codecFailure, setCodecFailure] = useState<{ id: string; url: string } | null>(null);
@@ -99,6 +101,7 @@ export function useMediaSource({
   }, [item?.id]);
 
   useEffect(() => {
+    cacheStream.current = null;
     setCodecFailure(null);
     if (!item) {
       forceNative.current = null;
@@ -155,7 +158,7 @@ export function useMediaSource({
       if (needsMediaResolution(item.url)) {
         void withProviderPassword(
           item.url,
-          () => api.resolveMedia(item.url),
+          () => api.resolveMedia(item.url, false, requestController.signal, cacheMedia && !isHlsUrl(item.url)),
           requestController.signal,
         )
           .then((media) => {
@@ -206,16 +209,31 @@ export function useMediaSource({
       item.url.startsWith("https://")
     ) {
       void api
-        .getCachedMediaUrl(item.downloadUrl ?? item.url)
+        .getCachedMediaUrl(item.url)
+        .then((cached) => {
+          // Earlier releases keyed completed files by the download URL.
+          if (cancelled || cached || !item.downloadUrl || item.downloadUrl === item.url) return cached;
+          return api.getCachedMediaUrl(item.downloadUrl);
+        })
         .then((cached) => {
           if (cancelled) return;
           if (cached) {
+            cacheStream.current = cached;
             loadSource(cached);
             return;
           }
-          loadRemote();
-          // Do not cache while streaming: the cache download would compete
-          // with playback and make the first view slower.
+          if (needsMediaResolution(item.url)) {
+            loadRemote();
+          } else {
+            // Let the loopback server save the bytes consumed by playback.
+            void api.resolveMedia(item.url, false, requestController.signal, true)
+              .then((media) => {
+                if (cancelled) return;
+                cacheStream.current = media.url;
+                loadSource(media.url);
+              })
+              .catch(() => { if (!cancelled) loadRemote(); });
+          }
         })
         .catch(() => {
           if (!cancelled) loadRemote();
@@ -258,6 +276,7 @@ export function useMediaSource({
     if (!video || !item || !matchesSource(video, source)) return;
     loadedItemRef.current = item.id;
     if (video.videoWidth > 0 && video.videoHeight > 0) {
+      rememberDimensions(item.localPath || item.url, video.videoWidth, video.videoHeight);
       setVideoAspect(video.videoWidth / video.videoHeight);
     }
     const total = Number.isFinite(video.duration) ? video.duration : 0;
@@ -300,6 +319,7 @@ export function useMediaSource({
       code,
       item,
       source,
+      cacheStream: source === cacheStream.current,
       attempts: triedFallbacks(fallbacksRef.current, item?.id),
       transcodeEnabled: !isMobile && settings.transcodeMedia,
     });
@@ -357,6 +377,19 @@ export function useMediaSource({
     }
 
     if (!item) return;
+
+    if (action.type === "direct") {
+      rememberPosition();
+      fallbacksRef.current.proxy = item.id;
+      loadedItemRef.current = null;
+      setLoading(true);
+      void api.validateMedia(action.url).then((url) => {
+        if (fallbacksRef.current.proxy === item.id) setSource(url);
+      }).catch((error) => {
+        if (fallbacksRef.current.proxy === item.id) fail(playbackErrorMessage(error, providerForUrl(action.url)));
+      });
+      return;
+    }
 
     if (action.type === "hls") {
       rememberPosition();

@@ -88,16 +88,36 @@ impl MediaService {
         .await
     }
 
-    /// Turn a provider link into a loopback URL the webview can play.
-    pub(crate) async fn resolve(&self, url: &str) -> AppResult<ResolvedMediaInfo> {
-        self.resolve_inner(url, false).await
+    pub(crate) async fn cancellable<T>(
+        &self,
+        id: Option<String>,
+        task: impl std::future::Future<Output = AppResult<T>>,
+    ) -> AppResult<T> {
+        let Some(id) = id else { return task.await };
+        let token = self.state.register_cancel(&id);
+        let result = tokio::select! {
+            _ = token.cancelled() => Err(AppError::Cancelled),
+            result = task => result,
+        };
+        self.state.finish_cancel(&id);
+        result
     }
 
-    /// Re-resolve a provider link after a failed stream. This bypasses the
-    /// short-lived provider metadata cache so an expired URL or token is not
-    /// reused by the player retry.
-    pub(crate) async fn resolve_fresh(&self, url: &str) -> AppResult<ResolvedMediaInfo> {
-        self.resolve_inner(url, true).await
+    pub(crate) async fn local_dimensions(
+        &self,
+        path: String,
+    ) -> AppResult<Option<MediaDimensions>> {
+        let root = self.state.download_dir();
+        crate::shared::task::blocking(move || {
+            let root = root.canonicalize().map_err(|_| AppError::NotFound)?;
+            let file =
+                crate::infra::downloads::local_media_file(&root, std::path::Path::new(&path))?;
+            Ok(imagesize::size(file).ok().map(|size| MediaDimensions {
+                width: size.width,
+                height: size.height,
+            }))
+        })
+        .await
     }
 
     async fn mega_stream(
@@ -130,7 +150,12 @@ impl MediaService {
         Ok(stream)
     }
 
-    async fn resolve_inner(&self, url: &str, refresh: bool) -> AppResult<ResolvedMediaInfo> {
+    pub(crate) async fn resolve(
+        &self,
+        url: &str,
+        refresh: bool,
+        cache_playback: bool,
+    ) -> AppResult<ResolvedMediaInfo> {
         match crate::infra::providers::resolution_kind(url) {
             crate::infra::providers::ResolutionKind::Mega => {
                 let stream = self.mega_stream(url, refresh).await?;
@@ -169,7 +194,12 @@ impl MediaService {
             self.state.remote.resolve(url).await?
         };
         let source = media.source(self.state.remote.client().clone());
-        let local_url = self.state.media_server.register_remote(source);
+        let cache = if cache_playback && matches!(media.kind, MediaKind::Video | MediaKind::Audio) {
+            crate::infra::playback_cache::PlaybackCache::for_media(&self.state, url, &media)
+        } else {
+            None
+        };
+        let local_url = self.state.media_server.register_playback(source, cache);
         Ok(ResolvedMediaInfo {
             url: local_url,
             name: media.name,

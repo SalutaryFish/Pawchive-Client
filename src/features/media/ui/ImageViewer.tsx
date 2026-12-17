@@ -165,6 +165,7 @@ export function ImageViewer({
         : images.slice(index + 1, index + 1 + prefetchCount);
     for (const target of targets) {
       if (
+        target.localPath ||
         !target.url.startsWith("https://") ||
         needsMediaResolution(target.url)
       ) {

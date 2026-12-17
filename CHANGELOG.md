@@ -6,6 +6,15 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Changed
+
+- Load attachment details near the viewport, use downloaded files for metadata,
+  and let the webview stream uncached images directly.
+- Stop abandoned media requests on seek, adapt read-ahead to the player buffer,
+  and reuse recent bytes from providers that ignore range requests.
+- When Cache viewed media is on, save complete audio and video from playback
+  without downloading the file again when playback ends.
+
 ## 1.1.0 - 2026-12-17
 
 ### Added

@@ -3,7 +3,7 @@
 Preserve these interfaces during refactors. Coordinate changes across Rust,
 TypeScript, persisted data and tests.
 
-## Tauri commands (79)
+## Tauri commands (80)
 
 Settings/system: `get_settings`, `save_settings`, `get_config`,
 `check_for_update`, `open_external`, `set_status_bar_hidden`,
@@ -42,7 +42,7 @@ updates from VLC.
 
 Media: `validate_media`, `resolve_media`, `get_media_size`,
 `get_image_dimensions`, `get_cached_media_url`, `cache_media`,
-`clear_media_cache`, `set_active_media`, `can_transcode`, `transcode_media`, `local_media_url`,
+`clear_media_cache`, `set_active_media`, `report_media_buffer`, `can_transcode`, `transcode_media`, `local_media_url`,
 `read_subtitle`, `set_provider_password`, `forget_provider_password`,
 `unlock_provider_link`.
 
@@ -54,6 +54,17 @@ pruning counts these bytes toward the limit and skips protected files.
 When the previous pruning pass could not meet its target, releasing a file
 triggers a delayed recheck using the current cache limit. Clear still
 protects new links and active reads.
+
+`report_media_buffer` accepts a loopback `url` and `seconds` of contiguous
+playback ahead. The player reports changes between low, normal and full
+buffer levels. Paused playback requests the full-buffer limit.
+
+`get_media_size`, `get_image_dimensions` and `resolve_media` accept an optional
+`requestId` for cancellation. `get_image_dimensions` accepts an optional
+`localPath` restricted to Downloads. `resolve_media` accepts optional
+`cachePlayback` to record eligible streams when Cache viewed media is enabled.
+Only a complete set of byte ranges becomes a cache hit. MEGA and Proton
+streams stay out of this cache.
 
 `resolve_media` accepts an optional `refresh` boolean. When true it bypasses
 the short-lived provider metadata cache for that request. The player uses it

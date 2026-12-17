@@ -961,7 +961,7 @@ export function SettingsPage() {
             checked={settings.cacheMedia}
             onChange={(checked) => void saveSettings({ cacheMedia: checked })}
             label="Cache viewed media"
-            description="Save remote images and completed audio/video for faster repeat viewing. Nothing is cached while it is streaming."
+            description="Save images and complete audio or video files for repeat viewing. Skipped sections are never downloaded just to fill the cache."
           />
           <div className="flex items-center justify-between gap-3 pt-1">
             <p className="text-[10px] leading-relaxed text-muted">

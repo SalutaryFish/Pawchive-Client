@@ -1,6 +1,9 @@
 mod mime;
 mod proton_startup;
 mod range;
+mod sequential;
+use crate::infra::playback_cache::PlaybackCache;
+use sequential::Sequential;
 
 use mime::content_type;
 use range::{is_not_modified, parse_content_range, parse_range, ByteRange};
@@ -14,12 +17,13 @@ use crate::shared::error::{AppError, AppResult};
 use std::collections::{HashMap, VecDeque};
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{tcp::OwnedWriteHalf, TcpListener, TcpStream};
+use tokio_util::task::AbortOnDropHandle;
 
 /// Idle clients must not hold a connection slot forever. The webview can
 /// connect and never finish a request (speculative preconnects, an iOS
@@ -55,13 +59,14 @@ enum MediaSource {
     File(Arc<PathBuf>),
     Mega(Arc<crate::infra::providers::mega::MegaStream>),
     Proton(Arc<crate::infra::providers::proton::ProtonStream>),
-    Remote(Arc<RemoteSource>),
+    Remote(Arc<RemoteSource>, Option<PlaybackCache>),
 }
 
 /// A token registry entry with its registration time, used for eviction.
 struct Registered {
     source: MediaSource,
     at: Instant,
+    buffer: Arc<AtomicU8>,
     leased: bool,
     awaiting_view: bool,
 }
@@ -121,6 +126,7 @@ pub struct LocalMediaServer {
     cache_over_budget: Arc<AtomicBool>,
     /// Handle of the current accept task so a restart can stop the old one.
     accept_task: Arc<Mutex<Option<tauri::async_runtime::JoinHandle<()>>>>,
+    sequential: sequential::Slot,
     proton_startup: proton_startup::Slot<proton_drive_rs::RevisionReader>,
     /// Shared with downloads and background fetches so active playback wins.
     priority: Arc<PlaybackPriority>,
@@ -133,6 +139,7 @@ impl LocalMediaServer {
             tokens: Arc::new(Mutex::new(HashMap::new())),
             cache_over_budget: Arc::default(),
             accept_task: Arc::new(Mutex::new(None)),
+            sequential: Arc::default(),
             proton_startup: Arc::default(),
             priority: Arc::new(PlaybackPriority::new()),
         };
@@ -253,6 +260,7 @@ impl LocalMediaServer {
                 Registered {
                     source,
                     at: Instant::now(),
+                    buffer: Arc::default(),
                     leased: false,
                     awaiting_view: true,
                 },
@@ -289,6 +297,22 @@ impl LocalMediaServer {
         self.cache_over_budget.store(over, Ordering::Relaxed);
     }
 
+    pub(crate) fn report_buffer(&self, url: &str, seconds: u8) {
+        let Ok(base) = self.base_url.read() else {
+            return;
+        };
+        let Some(token) = url.strip_prefix(&format!("{base}/media/")) else {
+            return;
+        };
+        if let Ok(tokens) = self.tokens.lock() {
+            if let Some(entry) = tokens.get(token) {
+                entry
+                    .buffer
+                    .store(seconds.saturating_add(1), Ordering::Relaxed);
+            }
+        }
+    }
+
     /// Returns true once per outstanding budget overrun when a file is released.
     /// Replace the live view snapshot. Only already-issued local URLs can
     /// match. No caller-supplied path ever reaches filesystem operations.
@@ -310,8 +334,12 @@ impl LocalMediaServer {
                 .any(|url| url.strip_prefix(&prefix) == Some(token.as_str()));
             if entry.leased {
                 entry.awaiting_view = false;
-            } else if was_leased && matches!(entry.source, MediaSource::File(_)) {
-                released = true;
+            } else if was_leased {
+                match &mut entry.source {
+                    MediaSource::File(_) => released = true,
+                    MediaSource::Remote(_, cache) => *cache = None,
+                    _ => {}
+                }
             }
         }
         Ok(released && self.cache_over_budget.swap(false, Ordering::Relaxed))
@@ -346,7 +374,15 @@ impl LocalMediaServer {
 
     /// Register an external provider stream (Google Drive, Dropbox, GoFile).
     pub fn register_remote(&self, source: RemoteSource) -> String {
-        self.register(MediaSource::Remote(Arc::new(source)))
+        self.register_playback(source, None)
+    }
+
+    pub(crate) fn register_playback(
+        &self,
+        source: RemoteSource,
+        cache: Option<PlaybackCache>,
+    ) -> String {
+        self.register(MediaSource::Remote(Arc::new(source), cache))
     }
 
     #[cfg(test)]
@@ -356,6 +392,7 @@ impl LocalMediaServer {
             tokens: Arc::new(Mutex::new(HashMap::new())),
             cache_over_budget: Arc::default(),
             accept_task: Arc::new(Mutex::new(None)),
+            sequential: Arc::default(),
             proton_startup: Arc::default(),
             priority: Arc::new(PlaybackPriority::new()),
         }
@@ -392,6 +429,7 @@ async fn handle_connection(mut socket: TcpStream, server: LocalMediaServer) -> s
     let Some(request) = read_request(&mut socket).await? else {
         return Ok(());
     };
+    let (mut peer, mut socket) = socket.into_split();
     let (method, target) = {
         let request_line = request.lines().next().unwrap_or_default();
         let mut parts = request_line.split_whitespace();
@@ -417,20 +455,32 @@ async fn handle_connection(mut socket: TcpStream, server: LocalMediaServer) -> s
     let source = server.tokens.lock().ok().and_then(|tokens| {
         tokens
             .get(&token)
-            .map(|registered| registered.source.clone())
+            .map(|registered| (registered.source.clone(), registered.buffer.clone()))
     });
-    let Some(source) = source else {
+    let Some((source, buffer)) = source else {
         return respond_status(&mut socket, "404 Not Found", "media not found").await;
     };
 
-    let priority = server.priority();
-    match source {
-        MediaSource::File(path) => serve_file(socket, request, &method, path, priority).await,
-        MediaSource::Mega(stream) => serve_mega(socket, request, &method, stream, priority).await,
-        MediaSource::Proton(stream) => serve_proton(socket, request, &method, stream, server).await,
-        MediaSource::Remote(source) => {
-            serve_remote(socket, request, &method, source, priority).await
+    // Each connection carries one request. Detect the webview abandoning it
+    // even while the origin is stalled and no write can report a broken pipe.
+    let serve = async {
+        let priority = server.priority();
+        match source {
+            MediaSource::File(path) => serve_file(socket, request, &method, path, priority).await,
+            MediaSource::Mega(stream) => {
+                serve_mega(socket, request, &method, stream, priority, buffer).await
+            }
+            MediaSource::Proton(stream) => {
+                serve_proton(socket, request, &method, stream, server, buffer).await
+            }
+            MediaSource::Remote(source, cache) => {
+                serve_remote(socket, request, &method, source, server, buffer, cache).await
+            }
         }
+    };
+    tokio::select! {
+        _ = peer.read_u8() => Ok(()),
+        result = serve => result,
     }
 }
 
@@ -457,7 +507,7 @@ fn chunk_end(end: u64, start: u64, len: u64) -> u64 {
 type RangeJob<E, B = Vec<u8>> = (
     u64,
     u64,
-    tokio::task::JoinHandle<Result<(B, std::time::Duration), E>>,
+    AbortOnDropHandle<Result<(B, std::time::Duration), E>>,
 );
 
 /// Schedule as many bounded ranges ahead as the adaptive target and the
@@ -491,7 +541,7 @@ fn top_up_chunks<C, F, Fut, E>(
         }
         let handle = tokio::spawn(fetch(context.clone(), start, chunk_last));
         window.scheduled(len);
-        pending.push_back((start, len, handle));
+        pending.push_back((start, len, AbortOnDropHandle::new(handle)));
         *schedule_cursor = chunk_last.saturating_add(1);
         *unscheduled = unscheduled.saturating_sub(len);
     }
@@ -500,7 +550,7 @@ fn top_up_chunks<C, F, Fut, E>(
 /// Drain prefetched ranges in order and write them to the player socket.
 #[allow(clippy::too_many_arguments)]
 async fn drive_prefetch<C, F, Fut, E>(
-    socket: &mut TcpStream,
+    socket: &mut OwnedWriteHalf,
     pending: &mut VecDeque<RangeJob<E>>,
     window: &mut ReadaheadWindow,
     controller: &mut BandwidthController,
@@ -510,6 +560,7 @@ async fn drive_prefetch<C, F, Fut, E>(
     schedule_cursor: &mut u64,
     unscheduled: &mut u64,
     context: &C,
+    recording: Option<(&PlaybackCache, &LocalMediaServer)>,
     fetch: F,
 ) -> std::io::Result<()>
 where
@@ -548,6 +599,9 @@ where
                     break;
                 }
                 controller.observe_fetch(bytes.len() as u64, elapsed);
+                if let Some((cache, server)) = recording {
+                    cache.record(server, start, &bytes).await;
+                }
                 let began = Instant::now();
                 if let Err(error) = socket.write_all(&bytes).await {
                     abort_pending(pending);
@@ -612,7 +666,7 @@ fn prepare_range(request: &str, length: u64, etag: &str) -> RangeDecision {
 }
 
 async fn serve_file(
-    mut socket: TcpStream,
+    mut socket: OwnedWriteHalf,
     request: String,
     method: &str,
     path: Arc<PathBuf>,
@@ -685,11 +739,12 @@ async fn read_mega_range(
 }
 
 async fn serve_mega(
-    mut socket: TcpStream,
+    mut socket: OwnedWriteHalf,
     request: String,
     method: &str,
     stream: Arc<crate::infra::providers::mega::MegaStream>,
     priority: Arc<PlaybackPriority>,
+    buffer: Arc<AtomicU8>,
 ) -> std::io::Result<()> {
     let length = stream.file.size;
     let etag = format!("\"mega-{}-{length:x}\"", stream.link.handle);
@@ -703,7 +758,11 @@ async fn serve_mega(
         RangeDecision::Ready(prepared) => prepared,
     };
     let tuning = StreamingTuning::current();
-    let chunk = tuning.chunk_bytes;
+    let chunk = if prepared.start > 0 {
+        tuning.chunk_bytes.min(2 * MIB)
+    } else {
+        tuning.chunk_bytes
+    };
     let content_type = content_type_for_name(&stream.file.name);
     let has_body = method == "GET" && prepared.body_length > 0;
 
@@ -741,7 +800,7 @@ async fn serve_mega(
     };
 
     let first_len = prepared.body_length.min(chunk);
-    let mut controller = BandwidthController::new();
+    let mut controller = BandwidthController::with_buffer(buffer);
     let mut window = ReadaheadWindow::new(tuning);
     let mut pending = VecDeque::new();
     let mut schedule_cursor = prepared.start.saturating_add(first_len);
@@ -800,17 +859,19 @@ async fn serve_mega(
         &mut schedule_cursor,
         &mut unscheduled,
         &stream,
+        None,
         read_mega_range,
     )
     .await
 }
 
 async fn serve_proton(
-    mut socket: TcpStream,
+    mut socket: OwnedWriteHalf,
     request: String,
     method: &str,
     stream: Arc<crate::infra::providers::proton::ProtonStream>,
     server: LocalMediaServer,
+    buffer: Arc<AtomicU8>,
 ) -> std::io::Result<()> {
     let length = stream.file.size;
     let etag = format!("\"proton-{}-{length:x}\"", stream.file.uid);
@@ -901,7 +962,7 @@ async fn serve_proton(
     let tuning = StreamingTuning::current();
     let blocks_per_group = proton_blocks_per_group(tuning);
     let mut window = ReadaheadWindow::new(tuning);
-    let mut controller = BandwidthController::new();
+    let mut controller = BandwidthController::with_buffer(buffer);
     let mut pending: VecDeque<RangeJob<AppError, Arc<Vec<u8>>>> = VecDeque::new();
     let mut cursor = start;
     let stream_end = end.saturating_add(1);
@@ -941,7 +1002,7 @@ async fn serve_proton(
                 .map(|bytes| (bytes, began.elapsed()))
             });
             window.scheduled(group_len);
-            pending.push_back((group_start, group_len, handle));
+            pending.push_back((group_start, group_len, AbortOnDropHandle::new(handle)));
             next_block += count;
             first_group = false;
         }
@@ -1190,11 +1251,13 @@ pub(crate) async fn read_remote_range(
 }
 
 async fn serve_remote(
-    mut socket: TcpStream,
+    mut socket: OwnedWriteHalf,
     request: String,
     method: &str,
     source: Arc<RemoteSource>,
-    priority: Arc<PlaybackPriority>,
+    server: LocalMediaServer,
+    buffer: Arc<AtomicU8>,
+    cache: Option<PlaybackCache>,
 ) -> std::io::Result<()> {
     let length = source.size;
     let etag = source.etag.as_str();
@@ -1236,10 +1299,29 @@ async fn serve_remote(
         .await;
     }
 
-    let _lease = is_media_stream(&source.content_type).then(|| priority.begin());
+    let _lease = is_media_stream(&source.content_type).then(|| server.priority.begin());
+    if let Some(cursor) = Sequential::take(&server.sequential, &source, start, end) {
+        write_media_headers(
+            &mut socket,
+            prepared.status,
+            &source.content_type,
+            body_length,
+            etag,
+            prepared.range,
+        )
+        .await?;
+        return cursor
+            .serve(&mut socket, &server, cache.as_ref(), start, end)
+            .await;
+    }
+    let recording = cache.as_ref().map(|writer| (writer, &server));
     let tuning = StreamingTuning::current();
     // Keep every upstream request bounded (desktop matches REMOTE_CHUNK_BYTES).
-    let chunk = tuning.chunk_bytes.min(REMOTE_CHUNK_BYTES);
+    let chunk = tuning.chunk_bytes.min(if start > 0 {
+        2 * MIB
+    } else {
+        REMOTE_CHUNK_BYTES
+    });
     let upstream_end = |cursor: u64| end.min(cursor.saturating_add(chunk - 1));
     let response = match open_remote_range(&source, start, upstream_end(start)).await {
         Ok(response) => response,
@@ -1346,13 +1428,13 @@ async fn serve_remote(
     .await?;
 
     if !chunked {
-        return stream_remote_body(&mut socket, response, start, body_length, || {})
-            .await
-            .map(|_| ());
+        return Sequential::new(&source, response)
+            .serve(&mut socket, &server, cache.as_ref(), start, end)
+            .await;
     }
 
     let first_len = body_length.min(chunk);
-    let mut controller = BandwidthController::new();
+    let mut controller = BandwidthController::with_buffer(buffer);
     let mut window = ReadaheadWindow::new(tuning);
     let mut pending: VecDeque<RangeJob<RemoteChunkError>> = VecDeque::new();
     let mut schedule_cursor = start.saturating_add(first_len);
@@ -1364,6 +1446,8 @@ async fn serve_remote(
         response,
         start.saturating_sub(upstream_start),
         first_len,
+        start,
+        recording,
         || {
             top_up_chunks(
                 &mut pending,
@@ -1400,16 +1484,19 @@ async fn serve_remote(
         &mut schedule_cursor,
         &mut unscheduled,
         &source,
+        recording,
         read_remote_range,
     )
     .await
 }
 
 async fn stream_remote_body(
-    socket: &mut TcpStream,
+    socket: &mut OwnedWriteHalf,
     mut response: reqwest::Response,
     mut skip: u64,
     mut remaining: u64,
+    start: u64,
+    recording: Option<(&PlaybackCache, &LocalMediaServer)>,
     on_startup: impl FnOnce(),
 ) -> std::io::Result<u64> {
     let mut on_startup = Some(on_startup);
@@ -1444,6 +1531,11 @@ async fn stream_remote_body(
         }
         let available = &chunk[offset..];
         let take = available.len().min(remaining as usize);
+        if let Some((cache, server)) = recording {
+            cache
+                .record(server, start + (requested - remaining), &available[..take])
+                .await;
+        }
         socket.write_all(&available[..take]).await?;
         remaining -= take as u64;
         if requested - remaining >= STARTUP_BYTES {
@@ -1469,7 +1561,7 @@ fn safe_header_value<'a>(value: &'a str, fallback: &'a str) -> &'a str {
     }
 }
 
-async fn respond_not_modified(socket: &mut TcpStream, etag: &str) -> std::io::Result<()> {
+async fn respond_not_modified(socket: &mut OwnedWriteHalf, etag: &str) -> std::io::Result<()> {
     let etag = safe_header_value(etag, "\"media\"");
     let response = format!(
         "HTTP/1.1 304 Not Modified\r\nETag: {etag}\r\nCache-Control: public, max-age=31536000, immutable\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
@@ -1477,7 +1569,10 @@ async fn respond_not_modified(socket: &mut TcpStream, etag: &str) -> std::io::Re
     socket.write_all(response.as_bytes()).await
 }
 
-async fn respond_range_not_satisfiable(socket: &mut TcpStream, length: u64) -> std::io::Result<()> {
+async fn respond_range_not_satisfiable(
+    socket: &mut OwnedWriteHalf,
+    length: u64,
+) -> std::io::Result<()> {
     let response = format!(
         "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{length}\r\nContent-Length: 0\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
     );
@@ -1485,7 +1580,7 @@ async fn respond_range_not_satisfiable(socket: &mut TcpStream, length: u64) -> s
 }
 
 async fn write_media_headers(
-    socket: &mut TcpStream,
+    socket: &mut (impl tokio::io::AsyncWrite + Unpin),
     status: &str,
     content_type: &str,
     body_length: u64,
@@ -1507,7 +1602,7 @@ async fn write_media_headers(
 }
 
 async fn respond_status(
-    socket: &mut TcpStream,
+    socket: &mut OwnedWriteHalf,
     status: &str,
     message: &str,
 ) -> std::io::Result<()> {
@@ -1866,14 +1961,20 @@ mod tests {
             .mount(&mock)
             .await;
         let server = LocalMediaServer::start().unwrap();
-        let url = server.register_remote(RemoteSource {
-            client: reqwest::Client::new(),
-            url: format!("{}/file", mock.uri()),
-            headers: Vec::new(),
-            size,
-            content_type: "video/mp4".into(),
-            etag: "\"remote-test\"".into(),
-        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recording.mp4");
+        let cache = PlaybackCache::start(path.clone(), size, size);
+        let url = server.register_playback(
+            RemoteSource {
+                client: reqwest::Client::new(),
+                url: format!("{}/file", mock.uri()),
+                headers: Vec::new(),
+                size,
+                content_type: "video/mp4".into(),
+                etag: "\"remote-test\"".into(),
+            },
+            Some(cache),
+        );
         let response = reqwest::Client::new()
             .get(url)
             .header(reqwest::header::RANGE, "bytes=0-")
@@ -1888,6 +1989,54 @@ mod tests {
         let received = response.bytes().await.unwrap();
         assert_eq!(received.len() as u64, size);
         assert!(received.as_ref() == body.as_slice());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !path.exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(tokio::fs::read(&path).await.unwrap() == *body);
+        assert_eq!(mock.received_requests().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn disconnect_releases_playback_while_origin_headers_are_pending() {
+        use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+        let origin = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(8)))
+            .mount(&origin)
+            .await;
+        let server = LocalMediaServer::start().unwrap();
+        let url = url::Url::parse(&server.register_remote(RemoteSource {
+            client: reqwest::Client::new(),
+            url: origin.uri(),
+            headers: vec![],
+            size: 10,
+            content_type: "video/mp4".into(),
+            etag: "test".into(),
+        }))
+        .unwrap();
+        let mut peer = TcpStream::connect(("127.0.0.1", url.port().unwrap()))
+            .await
+            .unwrap();
+        peer.write_all(
+            format!("GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n", url.path()).as_bytes(),
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !server.priority.is_active() {
+                tokio::task::yield_now().await;
+            }
+            drop(peer);
+            while server.priority.is_active() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("abandoned playback should release priority promptly");
     }
 
     #[tokio::test]
@@ -1910,13 +2059,21 @@ mod tests {
             etag: "\"remote-test\"".into(),
         });
         let response = reqwest::Client::new()
-            .get(url)
+            .get(&url)
             .header(reqwest::header::RANGE, "bytes=2-5")
             .send()
             .await
             .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::PARTIAL_CONTENT);
         assert_eq!(response.bytes().await.unwrap().as_ref(), b"2345");
+        let again = reqwest::Client::new()
+            .get(url)
+            .header("Range", "bytes=3-4")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(again.bytes().await.unwrap().as_ref(), b"34");
+        assert_eq!(mock.received_requests().await.unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -2121,7 +2278,8 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let connector = tokio::spawn(async move { TcpStream::connect(address).await.unwrap() });
-        let (mut server_side, _) = listener.accept().await.unwrap();
+        let (server_side, _) = listener.accept().await.unwrap();
+        let (_read, mut server_side) = server_side.into_split();
         let mut client_side = connector.await.unwrap();
 
         let tuning = StreamingTuning {
@@ -2147,6 +2305,7 @@ mod tests {
                 &mut cursor,
                 &mut unscheduled,
                 &state,
+                None,
                 fetch,
             ),
         )
