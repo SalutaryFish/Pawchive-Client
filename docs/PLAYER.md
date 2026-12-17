@@ -63,6 +63,9 @@ intentionally out of scope for this no-bundle path.
 
 ## Open in VLC
 
+On Android and iOS, **Settings → Player → Show VLC button** is on by default.
+Turn it off to hide both VLC actions.
+
 Install VLC on Android or iOS. Expand the player and tap **Open in VLC**.
 This option also appears after a playback error when a file source is
 available. Pawchive pauses playback. Progress in VLC stays in VLC.

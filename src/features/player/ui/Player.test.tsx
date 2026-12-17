@@ -124,9 +124,13 @@ describe("player", () => {
     device.mobile = true;
     usePlayerStore.setState({ expanded: true });
     render(<Player />);
-    const button = await screen.findByRole("button", { name: "Open in VLC" });
+    await screen.findByRole("button", { name: "Open in VLC" });
+    const settings = useAppStore.getState().settings;
+    act(() => useAppStore.setState({ settings: { ...settings, showVlcButton: false } }));
+    expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
+    act(() => useAppStore.setState({ settings }));
     expect(api.openInVlc).not.toHaveBeenCalled();
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "Open in VLC" }));
     expect(api.openInVlc).toHaveBeenCalledWith(item.url, null, false);
   });
 
@@ -666,6 +670,10 @@ describe("player", () => {
     await waitFor(() => expect(api.localMediaUrl).toHaveBeenCalledTimes(2));
     fireEvent.error(video);
     await screen.findByRole("button", { name: "Retry" });
+    const settings = useAppStore.getState().settings;
+    act(() => useAppStore.setState({ settings: { ...settings, showVlcButton: false } }));
+    expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
+    act(() => useAppStore.setState({ settings }));
     fireEvent.click(screen.getByRole("button", { name: "Open in VLC" }));
     await waitFor(() => expect(api.openInVlc).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();

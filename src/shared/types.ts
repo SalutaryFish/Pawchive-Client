@@ -267,6 +267,7 @@ export interface AppSettings {
   cacheSizeMb: number;
   mediaCacheSizeMb: number;
   cacheMedia: boolean;
+  showVlcButton: boolean;
   transcodeMedia: boolean;
   loadAheadPages: number;
   showCreatorUpdated: boolean;

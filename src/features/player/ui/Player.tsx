@@ -100,7 +100,7 @@ export function Player() {
     setResolved(itemId && url ? { id: itemId, url } : null);
   }, [itemId]);
   const progressKey = item ? playbackProgressKey(item) : null;
-  const playVlc = useVlc(source, item, videoRef);
+  const playVlc = useVlc(source, item, videoRef, settings.showVlcButton);
   const progressKeys = useMemo(
     () =>
       [...new Set([progressKey, item?.filePath, item?.localPath])].filter(

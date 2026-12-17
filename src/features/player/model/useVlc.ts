@@ -10,9 +10,10 @@ export function useVlc(
   source: string | null,
   item: QueueItem | null,
   videoRef: RefObject<HTMLVideoElement | null>,
+  enabled: boolean,
 ) {
   const busy = useRef(false);
-  if (!isMobile || !source || !item) return undefined;
+  if (!enabled || !isMobile || !source || !item) return undefined;
 
   // Prefer a public archive file over a cached loopback URL. iOS may
   // suspend our HTTP server as soon as VLC becomes the foreground app.

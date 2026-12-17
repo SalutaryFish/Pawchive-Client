@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cacheSizeMb: 64,
   mediaCacheSizeMb: 512,
   cacheMedia: false,
+  showVlcButton: true,
   transcodeMedia: false,
   loadAheadPages: 1,
   showCreatorUpdated: false,

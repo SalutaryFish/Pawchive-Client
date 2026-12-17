@@ -514,6 +514,15 @@ export function SettingsPage() {
               onChange={(checked) => void saveSettings({ resumePlayback: checked })}
               label="Resume position"
             />
+            {isMobile && (
+              <Toggle
+                compact
+                checked={settings.showVlcButton}
+                onChange={(checked) => void saveSettings({ showVlcButton: checked })}
+                label="Show VLC button"
+                description="Offer Open in VLC in the expanded player and after playback errors."
+              />
+            )}
             {!isMobile && transcodeAvailable.data ? (
               <Toggle
                 compact

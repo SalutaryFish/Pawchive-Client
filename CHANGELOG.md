@@ -10,7 +10,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Open media in the installed VLC app on Android and iOS from the expanded player or after a playback error.
+- Open media in the installed VLC app on Android and iOS from the expanded player or after a playback error. Hide both options in Settings → Player → Show VLC button.
 - Prefetch the next media ranges while the current one plays, with a bounded
   read-ahead buffer that uses smaller limits on mobile.
 - Decrypt Proton Drive blocks concurrently by grouping block reads, and tune
