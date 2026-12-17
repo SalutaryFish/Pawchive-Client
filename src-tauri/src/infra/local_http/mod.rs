@@ -1979,11 +1979,23 @@ mod tests {
                 .await
                 .is_err()
         );
-        first.write_all(&vec![0; 512 * 1024]).await.unwrap();
-        let (mut second, _) = tokio::time::timeout(Duration::from_secs(5), origin.accept())
-            .await
-            .unwrap()
-            .unwrap();
+        // Drain like a real player. On Windows the socket can fill before
+        // STARTUP_BYTES are forwarded, blocking the write that starts prefetch.
+        let remaining = STARTUP_BYTES as usize - b"ready".len();
+        let (mut second, _) = tokio::time::timeout(Duration::from_secs(5), async {
+            let send = async { first.write_all(&vec![0; remaining]).await.unwrap() };
+            let drain = async {
+                let mut received = 0;
+                while received < remaining {
+                    received += response.chunk().await.unwrap().unwrap().len();
+                }
+                assert_eq!(received, remaining);
+            };
+            tokio::join!(send, drain);
+            origin.accept().await.unwrap()
+        })
+        .await
+        .expect("prefetch should start after the startup bytes reach the player");
         let request = read_request(&mut second).await.unwrap().unwrap();
         assert!(request.contains(&format!("bytes={chunk}-")));
     }
