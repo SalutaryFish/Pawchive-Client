@@ -1,4 +1,5 @@
 mod mime;
+mod proton_startup;
 mod range;
 
 use mime::content_type;
@@ -120,6 +121,7 @@ pub struct LocalMediaServer {
     cache_over_budget: Arc<AtomicBool>,
     /// Handle of the current accept task so a restart can stop the old one.
     accept_task: Arc<Mutex<Option<tauri::async_runtime::JoinHandle<()>>>>,
+    proton_startup: proton_startup::Slot<proton_drive_rs::RevisionReader>,
     /// Shared with downloads and background fetches so active playback wins.
     priority: Arc<PlaybackPriority>,
 }
@@ -131,6 +133,7 @@ impl LocalMediaServer {
             tokens: Arc::new(Mutex::new(HashMap::new())),
             cache_over_budget: Arc::default(),
             accept_task: Arc::new(Mutex::new(None)),
+            proton_startup: Arc::default(),
             priority: Arc::new(PlaybackPriority::new()),
         };
         server.bind_listener()?;
@@ -353,6 +356,7 @@ impl LocalMediaServer {
             tokens: Arc::new(Mutex::new(HashMap::new())),
             cache_over_budget: Arc::default(),
             accept_task: Arc::new(Mutex::new(None)),
+            proton_startup: Arc::default(),
             priority: Arc::new(PlaybackPriority::new()),
         }
     }
@@ -423,9 +427,7 @@ async fn handle_connection(mut socket: TcpStream, server: LocalMediaServer) -> s
     match source {
         MediaSource::File(path) => serve_file(socket, request, &method, path, priority).await,
         MediaSource::Mega(stream) => serve_mega(socket, request, &method, stream, priority).await,
-        MediaSource::Proton(stream) => {
-            serve_proton(socket, request, &method, stream, priority).await
-        }
+        MediaSource::Proton(stream) => serve_proton(socket, request, &method, stream, server).await,
         MediaSource::Remote(source) => {
             serve_remote(socket, request, &method, source, priority).await
         }
@@ -441,7 +443,7 @@ fn is_media_stream(content_type: &str) -> bool {
 
 /// Stop any read-ahead fetches that are still running after the client went
 /// away or the stream failed.
-fn abort_pending<T>(pending: &mut VecDeque<RangeJob<T>>) {
+fn abort_pending<T, B>(pending: &mut VecDeque<RangeJob<T, B>>) {
     for (_, _, handle) in pending.drain(..) {
         handle.abort();
     }
@@ -452,10 +454,10 @@ fn chunk_end(end: u64, start: u64, len: u64) -> u64 {
     end.min(start.saturating_add(len.saturating_sub(1)))
 }
 
-type RangeJob<E> = (
+type RangeJob<E, B = Vec<u8>> = (
     u64,
     u64,
-    tokio::task::JoinHandle<Result<(Vec<u8>, std::time::Duration), E>>,
+    tokio::task::JoinHandle<Result<(B, std::time::Duration), E>>,
 );
 
 /// Schedule as many bounded ranges ahead as the adaptive target and the
@@ -808,7 +810,7 @@ async fn serve_proton(
     request: String,
     method: &str,
     stream: Arc<crate::infra::providers::proton::ProtonStream>,
-    priority: Arc<PlaybackPriority>,
+    server: LocalMediaServer,
 ) -> std::io::Result<()> {
     let length = stream.file.size;
     let etag = format!("\"proton-{}-{length:x}\"", stream.file.uid);
@@ -840,7 +842,7 @@ async fn serve_proton(
     // Open the pinned revision before writing headers so an expired share is
     // reported as a real HTTP error instead of a truncated 200.
     let has_body = method == "GET" && body_length > 0;
-    let _lease = (has_body && is_media_stream(content_type)).then(|| priority.begin());
+    let _lease = (has_body && is_media_stream(content_type)).then(|| server.priority.begin());
     let reader = if has_body {
         match stream.reader().await {
             Ok(reader) => Some(reader),
@@ -900,7 +902,7 @@ async fn serve_proton(
     let blocks_per_group = proton_blocks_per_group(tuning);
     let mut window = ReadaheadWindow::new(tuning);
     let mut controller = BandwidthController::new();
-    let mut pending: VecDeque<RangeJob<AppError>> = VecDeque::new();
+    let mut pending: VecDeque<RangeJob<AppError, Arc<Vec<u8>>>> = VecDeque::new();
     let mut cursor = start;
     let stream_end = end.saturating_add(1);
     let mut first_group = true;
@@ -924,12 +926,19 @@ async fn serve_proton(
                 break;
             }
             let fetch_stream = stream.clone();
+            let startup = server.proton_startup.clone();
+            let revision = reader.clone();
             let handle = tokio::spawn(async move {
                 let began = Instant::now();
-                fetch_stream
-                    .read_at(group_start, group_len)
-                    .await
-                    .map(|bytes| (bytes, began.elapsed()))
+                proton_startup::read(
+                    &startup,
+                    &revision,
+                    group_start,
+                    group_len,
+                    fetch_stream.read_at(group_start, group_len),
+                )
+                .await
+                .map(|bytes| (bytes, began.elapsed()))
             });
             window.scheduled(group_len);
             pending.push_back((group_start, group_len, handle));
@@ -943,7 +952,10 @@ async fn serve_proton(
         window.completed(group_len);
         match outcome {
             Ok(Ok((chunk, elapsed))) => {
-                controller.observe_fetch(chunk.len() as u64, elapsed);
+                // An in-memory probe hit is not a bandwidth measurement.
+                if group_start != 0 || group_len > 4 * MIB {
+                    controller.observe_fetch(chunk.len() as u64, elapsed);
+                }
                 let group_last = group_last(stream_end, group_start, group_len);
                 let from = cursor.saturating_sub(group_start) as usize;
                 let to = group_last.saturating_sub(group_start) as usize;

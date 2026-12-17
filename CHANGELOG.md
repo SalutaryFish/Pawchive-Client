@@ -31,6 +31,9 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Request media data when playback starts and reuse the first Proton Drive
+  block across overlapping player requests to avoid duplicate downloads.
+
 - Refresh cloud streams after a mobile decode error before offering an external player. Keep Retry available for protected iOS streams.
 
 - Detect unsupported MKV files on iOS before starting a long playback attempt.

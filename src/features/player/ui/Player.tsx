@@ -415,6 +415,7 @@ export function Player() {
 
   const mediaStage = (
     <PlayerStage
+      playing={playing}
       expanded={expanded}
       isAudio={isAudio}
       item={item}

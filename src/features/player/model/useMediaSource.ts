@@ -197,7 +197,8 @@ export function useMediaSource({
         .catch(() => {
           if (!cancelled) loadRemote();
         });
-    } else if (isMegaFileUrl(item.url)) {
+    } else if (isMegaFileUrl(item.url) || providerForUrl(item.url) === "proton") {
+      // Encrypted sources never have an entry in the plaintext media cache.
       loadRemote();
     } else if (
       cacheMedia &&

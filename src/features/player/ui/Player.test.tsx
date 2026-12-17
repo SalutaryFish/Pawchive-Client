@@ -24,6 +24,7 @@ vi.mock("../../../shared/api", () => ({
     openInVlc: vi.fn(),
     setActiveMedia: vi.fn().mockResolvedValue(undefined),
     getProgress: vi.fn(),
+    getCachedMediaUrl: vi.fn().mockResolvedValue(null),
     saveProgress: vi.fn(),
     transcodeMedia: vi.fn(),
     resolveMedia: vi.fn(),
@@ -100,6 +101,33 @@ describe("player", () => {
     });
     vi.mocked(api.saveProgress).mockResolvedValue(undefined);
     vi.mocked(api.transcodeMedia).mockReset();
+  });
+
+  it("requests media data immediately only while playback is requested", async () => {
+    render(<Player />);
+    const video = document.querySelector("video")!;
+    await waitFor(() => expect(video.src).toBe(item.url));
+    expect(video.preload).toBe("auto");
+    act(() => usePlayerStore.getState().setPlaying(false));
+    expect(video.preload).toBe("metadata");
+  });
+
+  it("skips the plaintext cache lookup for Proton playback", async () => {
+    const settings = useAppStore.getState().settings;
+    useAppStore.setState({ settings: { ...settings, cacheMedia: true } });
+    try {
+      const url = "https://drive.proton.me/urls/token?pawchive_node=vol~one#pass";
+      const source = "http://127.0.0.1:1/media/start";
+      vi.mocked(api.resolveMedia).mockResolvedValueOnce({
+        url: source, name: "clip.mp4", size: 10, kind: "video", provider: "proton",
+      });
+      usePlayerStore.setState({ queue: [{ ...item, url, filePath: url }] });
+      render(<Player />);
+      await waitFor(() => expect(document.querySelector("video")?.src).toBe(source));
+      expect(api.getCachedMediaUrl).not.toHaveBeenCalled();
+    } finally {
+      act(() => useAppStore.setState({ settings }));
+    }
   });
 
   it("keeps the external VLC action off desktop", async () => {

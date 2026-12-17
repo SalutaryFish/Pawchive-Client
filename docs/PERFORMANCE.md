@@ -91,6 +91,10 @@ long mobile lists remains an area for improvement.
 The player streams the first bytes immediately. MEGA and HTTP range sources
 start fetching later ranges after delivering 512 KiB. Proton Drive reads the
 first encrypted block on its own, then groups the remaining requested blocks.
+The server shares the first decrypted block between probes and playback
+for the same pinned revision. It retains one block of up to 4 MiB for
+15 seconds in memory. Failed reads can retry. The player skips plaintext
+cache lookups for Proton and requests automatic buffering while playing.
 Post details defer uncached video dimension checks during playback and
 resume them on pause. Previously measured dimensions stay visible.
 
