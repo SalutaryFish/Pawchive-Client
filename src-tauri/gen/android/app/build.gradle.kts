@@ -108,6 +108,7 @@ rust {
 }
 
 dependencies {
+    implementation("org.videolan.android:libvlc-all:3.7.8")
     implementation("rustls:rustls-platform-verifier:${rustlsPlatformVerifier.version}")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")

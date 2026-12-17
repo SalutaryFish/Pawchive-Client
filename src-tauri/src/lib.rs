@@ -266,6 +266,7 @@ pub fn run() {
             commands::set_provider_password,
             commands::forget_provider_password,
             commands::unlock_provider_link,
+            commands::play_vlc,
             commands::resolve_media,
             commands::get_media_size,
             commands::get_image_dimensions,

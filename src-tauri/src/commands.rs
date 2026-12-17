@@ -707,6 +707,15 @@ pub async fn get_progress(
 }
 
 #[tauri::command]
+pub async fn play_vlc(
+    state: State<'_, AppState>,
+    url: String,
+    position: u32,
+) -> AppResult<(u32, u32)> {
+    MediaService::new(st(&state)).play_vlc(url, position).await
+}
+
+#[tauri::command]
 pub async fn resolve_media(
     state: State<'_, AppState>,
     url: String,

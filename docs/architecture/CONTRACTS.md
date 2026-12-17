@@ -3,7 +3,7 @@
 Preserve these interfaces during refactors. Coordinate changes across Rust,
 TypeScript, persisted data and tests.
 
-## Tauri commands (78)
+## Tauri commands (79)
 
 Settings/system: `get_settings`, `save_settings`, `get_config`,
 `check_for_update`, `open_external`, `set_status_bar_hidden`,
@@ -33,7 +33,12 @@ Downloads: `pause_download`, `prioritize_download`, `download_concurrency`,
 
 Account: `login`, `get_account_state`, `logout`, `sync_account_favorites`.
 
-Playback/progress: `save_progress`, `get_progress`.
+Playback/progress: `save_progress`, `get_progress`, `play_vlc`.
+
+`play_vlc` takes an active loopback `url` and a nonnegative integer `position`
+in seconds. Only one native player can be open. On dismissal it returns
+`[position, duration]` in whole seconds. The web player stays paused and
+ignores the result if the item or its source changed.
 
 Media: `validate_media`, `resolve_media`, `get_media_size`,
 `get_image_dimensions`, `get_cached_media_url`, `cache_media`,

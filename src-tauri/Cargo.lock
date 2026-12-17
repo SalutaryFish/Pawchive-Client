@@ -3669,6 +3669,7 @@ dependencies = [
  "ammonia",
  "base64 0.22.1",
  "block2",
+ "cc",
  "ctr 0.9.2",
  "hmac 0.12.1",
  "imagesize",

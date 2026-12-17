@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Play audio and video with embedded VLC on macOS, iOS and Android. Choose VLC in the expanded player or after a playback error.
+
 - Prefetch the next media ranges while the current one plays, with a bounded
   read-ahead buffer that uses smaller limits on mobile.
 - Decrypt Proton Drive blocks concurrently by grouping block reads, and tune

@@ -31,6 +31,7 @@ import { useFullscreen } from "../model/useFullscreen";
 import { useMediaSource } from "../model/useMediaSource";
 import { isHlsUrl } from "../model/sourceRecovery";
 import { usePlaybackProgress } from "../model/usePlaybackProgress";
+import { useVlc } from "../model/useVlc";
 import { useTranscode } from "../model/useTranscode";
 
 export function Player() {
@@ -99,6 +100,7 @@ export function Player() {
     setResolved(itemId && url ? { id: itemId, url } : null);
   }, [itemId]);
   const progressKey = item ? playbackProgressKey(item) : null;
+  const playVlc = useVlc(source, itemId, progressKey, videoRef, resumeRef);
   const progressKeys = useMemo(
     () =>
       [...new Set([progressKey, item?.filePath, item?.localPath])].filter(
@@ -482,6 +484,7 @@ export function Player() {
       }}
       onError={onError}
       onClick={onVideoClick}
+      onVlc={playVlc}
       onRetry={() => {
         resetTranscode();
         retry();
@@ -542,6 +545,7 @@ export function Player() {
       onToggleQueue={() => setShowQueue((value) => !value)}
       onAddToPlaylist={openPlaylistPicker}
       fullscreen={fullscreen}
+      onVlc={error ? undefined : playVlc}
       onTogglePicture={!isAudio && videoReady && canFloat(videoRef.current) ? () => {
         const video = videoRef.current;
         if (video) void togglePicture(video).catch(() =>

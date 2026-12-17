@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "macOS": {
+      "frameworks": ["target/vlc/VLCKit.framework"]
+    }
+  }
+}

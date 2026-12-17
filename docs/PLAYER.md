@@ -1,7 +1,7 @@
 # Player Engine Evaluation
 
-The player is a core feature. This note records why the implementation uses the
-platform webview's media engine instead of bundling a native engine.
+The platform webview remains the default player. macOS, iOS and Android
+also bundle an on-demand native player for additional codec support.
 
 ## Options considered
 
@@ -57,9 +57,42 @@ metadata when available.
 - Outputs are cached as MP4 under the media cache and served through the
   loopback server.
 
-Mobile builds do not ship ffmpeg. They continue to use the codecs provided by
-the OS webview; adding codecs there would require bundling a decoder and is
-intentionally out of scope for this no-bundle path.
+Mobile builds do not ship FFmpeg as a standalone conversion tool.
+
+## Embedded VLC
+
+On macOS, iOS and Android expand the player and choose **VLC**. If the
+webview fails to decode the file, choose **Play with VLC** next to Retry.
+No separate app is needed. VLC opens a native player with play, pause and
+seek controls. **Done** returns to the paused Pawchive player and saves
+the position. Reopen VLC to continue a file the webview cannot decode.
+
+VLC plays one item at a time. Queue navigation, speed adjustment and
+picture-in-picture remain in the web player. HLS manifests stay there too.
+If a direct file is available after HLS recovery, VLC can play that file.
+Windows and Linux retain the web player and optional FFmpeg conversion.
+
+The Rust bridge accepts only tokens registered by the current local media
+server. Direct HTTPS files first pass through the existing resolver. The
+player keeps the token leased while the native view is open. VLC receives
+a loopback URL, with provider credentials and decryption left in Rust.
+
+### Builds and release checks
+
+- macOS uses VLCKit 3.7.3. The Cargo build runs
+  `scripts/prepare-vlc.sh` to fetch and verify the VideoLAN archive under
+  `src-tauri/target/vlc`. The Tauri macOS bundle embeds the universal
+  framework. Debug builds can load the verified local copy.
+- CocoaPods installs MobileVLCKit 3.7.5 for iOS. Keep the Podfile entry
+  when regenerating the project. Cargo compiles the native bridge against
+  the matching device or simulator framework.
+- Android uses libvlc-all 3.7.8 from Maven Central, split by target ABI.
+- Check the [VLC license](../public/licenses/VLC.txt) and corresponding
+  source and relinking arrangements for each distributed package before
+  release. Review upstream security updates for each version separately.
+- Test local and provider MKV files, audio-only files, seeking, Done,
+  failure, rotation, backgrounding and switching queue items on devices.
+  Confirm the packaged Mac app loads VLC without the development checkout.
 
 ## Provider links
 

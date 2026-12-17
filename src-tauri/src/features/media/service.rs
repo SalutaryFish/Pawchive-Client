@@ -58,6 +58,15 @@ impl MediaService {
         Ok(())
     }
 
+    pub(crate) async fn play_vlc(&self, url: String, position: u32) -> AppResult<(u32, u32)> {
+        if !self.state.media_server.owns_url(&url) {
+            return Err(AppError::Validation(
+                "expected an active media stream".into(),
+            ));
+        }
+        crate::shared::task::blocking(move || crate::infra::vlc::play(url, position)).await
+    }
+
     /// Turn a provider link into a loopback URL the webview can play.
     pub(crate) async fn resolve(&self, url: &str) -> AppResult<ResolvedMediaInfo> {
         self.resolve_inner(url, false).await

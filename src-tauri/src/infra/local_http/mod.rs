@@ -264,6 +264,19 @@ impl LocalMediaServer {
         format!("{base_url}/media/{token}")
     }
 
+    /// VLC accepts many protocols. Give it only a URL minted by this listener.
+    pub(crate) fn owns_url(&self, url: &str) -> bool {
+        let Ok(base) = self.base_url.read() else {
+            return false;
+        };
+        let Some(token) = url.strip_prefix(&format!("{base}/media/")) else {
+            return false;
+        };
+        self.tokens
+            .lock()
+            .is_ok_and(|tokens| tokens.contains_key(token))
+    }
+
     pub fn url_for(&self, path: &Path) -> String {
         self.register(MediaSource::File(Arc::new(path.to_path_buf())))
     }
@@ -1497,6 +1510,24 @@ async fn respond_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vlc_accepts_only_live_media_tokens_on_the_current_listener() {
+        let server = LocalMediaServer::test_instance();
+        let url = server.url_for(Path::new("test.mkv"));
+        assert!(server.owns_url(&url));
+        for invalid in [
+            "file:///tmp/test",
+            "https://example.org/file",
+            "http://127.0.0.1:0/media/invented",
+            &format!("{url}?extra"),
+            &format!("{url}/.."),
+        ] {
+            assert!(!server.owns_url(invalid));
+        }
+        *server.base_url.write().unwrap() = "http://127.0.0.1:1".into();
+        assert!(!server.owns_url(&url));
+    }
 
     #[test]
     fn rejects_control_characters_in_response_headers() {

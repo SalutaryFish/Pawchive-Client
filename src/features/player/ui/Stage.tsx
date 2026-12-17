@@ -31,6 +31,7 @@ export function PlayerStage({
   onEnded,
   onError,
   onClick,
+  onVlc,
   onRetry,
 }: {
   expanded: boolean;
@@ -55,6 +56,7 @@ export function PlayerStage({
   onEnded: () => void;
   onError: () => void;
   onClick: () => void;
+  onVlc?: () => void;
   onRetry: () => void;
 }) {
   return (
@@ -165,9 +167,14 @@ export function PlayerStage({
           >
             {error}
           </p>
-          <Button variant="secondary" size="sm" onClick={onRetry}>
-            <RotateCcw className="h-3.5 w-3.5" /> Retry
-          </Button>
+          <div className="flex items-center gap-2">
+            {expanded && onVlc && (
+              <Button size="sm" onClick={onVlc}>Play with VLC</Button>
+            )}
+            <Button variant="secondary" size="sm" onClick={onRetry}>
+              <RotateCcw className="h-3.5 w-3.5" /> Retry
+            </Button>
+          </div>
         </div>
       ) : null}
     </div>

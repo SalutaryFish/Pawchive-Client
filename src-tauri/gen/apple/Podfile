@@ -2,7 +2,10 @@
 
 target 'pawchive-client_iOS' do
 platform :ios, '15.0'
-  # Pods for pawchive-client_iOS
+  # Static pod linkage adds -ObjC and pulls duplicate Swift objects from
+  # Tauri's libapp.a. MobileVLCKit ships as a dynamic framework.
+  use_frameworks! :linkage => :dynamic
+  pod "MobileVLCKit", "3.7.5"
 end
 
 # Delete the deployment target for iOS and macOS, causing it to be inherited from the Podfile

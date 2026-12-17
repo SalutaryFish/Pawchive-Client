@@ -13,7 +13,7 @@ CocoaPods workspace are already configured for:
 - macOS with Xcode 15 or newer, its command-line tools and an iOS Simulator runtime.
 - Node.js 20.19+ on the 20.x line or 22.12+, npm and Rust 1.96 or newer.
 - CocoaPods (`brew install cocoapods`). The npm scripts run `pod install`
-  when the Pods directory is missing.
+  when Pods are missing or the Podfile has changed. The first build also downloads MobileVLCKit.
 - For a physical device, an Apple ID and a development team. Simulator
   builds do not require a paid developer account.
 
@@ -33,6 +33,12 @@ npm run ios:build -- --target aarch64-sim --debug
 
 The simulator bundle is at `src-tauri/gen/apple/build/arm64-sim/Pawchive.app`.
 For an Intel simulator, install the `x86_64-apple-ios` Rust target instead.
+
+Run `sh scripts/check-ios-vlc.sh src-tauri/gen/apple/build/arm64-sim/Pawchive.app`
+after an SDK update or project regeneration. This checks that VLC is bundled
+and the app does not import its replacement for the system clock. Keep
+`-lSystem` before the inherited linker flags in both configurations. Launch
+the app and test an MKV from the expanded player's VLC button.
 
 For interactive development, run `npm run ios`.
 
@@ -162,6 +168,7 @@ Platform-specific behavior:
   “Cache viewed media” to keep remote images/audio/video for faster repeat
   viewing. Pruning skips active files and can temporarily exceed the limit.
   Closing a protected view triggers another check after an overrun.
+- Choose [VLC](PLAYER.md#embedded-vlc) in the expanded player to play more formats.
 - Transcoding is desktop-only and requires ffmpeg. When enabled, unsupported
   media is converted to a compatible MP4 with live download/transcode progress.
   Local media URLs are cached and the loopback server supports HTTP cache

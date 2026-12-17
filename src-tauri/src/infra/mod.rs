@@ -12,3 +12,4 @@ pub(crate) mod sqlite;
 pub(crate) mod streaming;
 pub(crate) mod transcode;
 pub(crate) mod transfer;
+pub(crate) mod vlc;

@@ -11,9 +11,15 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => undefined),
 }));
 
+vi.mock("../../../shared/lib/platform", async (original) => ({
+  ...await original<typeof import("../../../shared/lib/platform")>(),
+  hasEmbeddedVlc: true,
+}));
+
 vi.mock("../../../shared/api", () => ({
   api: {
     validateMedia: vi.fn(),
+    playVlc: vi.fn(),
     setActiveMedia: vi.fn().mockResolvedValue(undefined),
     getProgress: vi.fn(),
     saveProgress: vi.fn(),
@@ -90,6 +96,35 @@ describe("player", () => {
     });
     vi.mocked(api.saveProgress).mockResolvedValue(undefined);
     vi.mocked(api.transcodeMedia).mockReset();
+  });
+
+  it("pauses the web player and returns the embedded VLC position for a local file", async () => {
+    const url = "http://127.0.0.1:1/media/leased";
+    vi.mocked(api.localMediaUrl).mockResolvedValueOnce(url);
+    vi.mocked(api.playVlc).mockResolvedValueOnce([77, 180]);
+    usePlayerStore.setState({ queue: [localItem], currentId: localItem.id, expanded: true });
+    render(<Player />);
+    fireEvent.click(await screen.findByRole("button", { name: "Play with VLC" }));
+    await waitFor(() => expect(api.playVlc).toHaveBeenCalledWith(url, 30));
+    expect(usePlayerStore.getState()).toMatchObject({ playing: false, currentTime: 77, duration: 180 });
+    expect(api.saveProgress).toHaveBeenCalledWith(expect.objectContaining({ position: 77 }));
+    expect(api.resolveMedia).not.toHaveBeenCalled();
+  });
+
+  it("resolves direct links before VLC and ignores a late return for another item", async () => {
+    const url = "http://127.0.0.1:1/media/proxied";
+    vi.mocked(api.resolveMedia).mockResolvedValueOnce({
+      url, kind: "video", provider: "pawchive", name: "file.mp4", size: 123,
+    });
+    let finish!: (result: [number, number]) => void;
+    vi.mocked(api.playVlc).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    usePlayerStore.setState({ expanded: true });
+    render(<Player />);
+    fireEvent.click(await screen.findByRole("button", { name: "Play with VLC" }));
+    await waitFor(() => expect(api.playVlc).toHaveBeenCalledWith(url, 30));
+    act(() => usePlayerStore.setState({ currentId: null, queue: [] }));
+    await act(async () => finish([99, 120]));
+    expect(usePlayerStore.getState().currentTime).not.toBe(99);
   });
 
   it("keeps the current loopback file leased while paused and releases it on close", async () => {
@@ -601,6 +636,26 @@ describe("player", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("offers VLC on a decode failure and keeps retry available after a native error", async () => {
+    const url = "http://127.0.0.1:1/media/download";
+    const local = { ...localItem, offlineOnly: true };
+    vi.mocked(api.localMediaUrl).mockResolvedValueOnce(url).mockResolvedValueOnce(url);
+    vi.mocked(api.playVlc).mockRejectedValueOnce(new Error("unplayable"));
+    usePlayerStore.setState({ queue: [local], currentId: local.id, expanded: true });
+    render(<Player />);
+    const video = document.querySelector("video") as HTMLVideoElement;
+    await waitFor(() => expect(video.src).toBe(url));
+    Object.defineProperty(video, "error", { configurable: true, value: { code: 3 } });
+    fireEvent.error(video);
+    await waitFor(() => expect(api.localMediaUrl).toHaveBeenCalledTimes(2));
+    fireEvent.error(video);
+    await screen.findByRole("button", { name: "Retry" });
+    fireEvent.click(screen.getByRole("button", { name: "Play with VLC" }));
+    await waitFor(() => expect(api.playVlc).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(api.resolveMedia).not.toHaveBeenCalled();
   });
 
   it("retries source resolution when loading failed", async () => {
