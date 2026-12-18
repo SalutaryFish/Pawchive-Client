@@ -148,7 +148,7 @@ export const DownloadRow = memo(function DownloadRow({
     if (!canOpen) return;
     if (record.mediaKind === "image") {
       if (offline && !localUrl && !onOpenImage) return toast("error", "Local image unavailable");
-      if (offline && onOpenImage) {
+      if (onOpenImage) {
         onOpenImage(record);
         return;
       }

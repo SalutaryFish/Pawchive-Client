@@ -12,7 +12,7 @@ import {
   Search,
   Users,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../../shared/api";
 import { errorMessage } from "../../../shared/lib/constants";
 import { isCreatorBlocked } from "../../../shared/lib/blockedCreators";
@@ -33,7 +33,13 @@ import { useAppStore } from "../../../app/store";
 import { isMobile } from "../../../shared/lib/platform";
 import { PlaylistPicker } from "../../playlists/ui/PlaylistPicker";
 import { Button, ConfirmDialog, EmptyState } from "../../../shared/ui";
-import type { PlaylistItemInput } from "../../../shared/types";
+import { ImageViewer } from "../../media/ui/ImageViewer";
+import { attachmentFromDownload } from "../../media/model/attachments";
+import type {
+  Attachment,
+  DownloadRecord,
+  PlaylistItemInput,
+} from "../../../shared/types";
 
 const DOWNLOAD_CHUNK = 80;
 let savedDownloadsVisible = DOWNLOAD_CHUNK;
@@ -67,6 +73,10 @@ export function DownloadsPage() {
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [sort, setSort] = useState<DownloadSort>("newest");
   const [visibleCount, setVisibleCount] = useState(savedDownloadsVisible);
+  const [viewer, setViewer] = useState<{
+    images: Attachment[];
+    index: number;
+  } | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const schedules = useDownloadSchedules();
 
@@ -186,6 +196,30 @@ export function DownloadsPage() {
   }, [allItems, mediaFilter, searchText, sort, statusFilter]);
 
   const visibleItems = filteredItems.slice(0, visibleCount);
+
+  // Rows are memoized, so the open handler stays stable and reads the
+  // current filtered list from a ref.
+  const filteredRef = useRef(filteredItems);
+  filteredRef.current = filteredItems;
+  const openImage = useCallback((record: DownloadRecord) => {
+    // Browse every completed image in the current filter and sort order,
+    // including rows that have not been revealed by scrolling yet.
+    const images = filteredRef.current.filter(
+      (item) => item.status === "completed" && item.mediaKind === "image",
+    );
+    const index = images.findIndex((item) => item.id === record.id);
+    if (index < 0) return;
+    setViewer({
+      images: images.map((item) => ({
+        // Load the file on disk first and fall back to the source URL. Keep
+        // only a real thumbnail as the placeholder so the full remote image
+        // is not fetched just to fill the loading state.
+        ...attachmentFromDownload(item, null, true),
+        thumbnailUrl: item.thumbnailUrl,
+      })),
+      index,
+    });
+  }, []);
 
   useEffect(() => {
     setVisibleCount(DOWNLOAD_CHUNK);
@@ -423,7 +457,11 @@ export function DownloadsPage() {
           ) : (
             <div className="space-y-2">
               {visibleItems.map((record) => (
-                <DownloadRow key={record.id} record={record} />
+                <DownloadRow
+                  key={record.id}
+                  record={record}
+                  onOpenImage={openImage}
+                />
               ))}
               {visibleCount < filteredItems.length ? (
                 <div ref={sentinelRef} className="h-px" aria-hidden="true" />
@@ -442,6 +480,17 @@ export function DownloadsPage() {
         items={playlistItems}
         onClose={() => setPlaylistOpen(false)}
       />
+
+      {viewer ? (
+        <ImageViewer
+          images={viewer.images}
+          index={viewer.index}
+          onIndexChange={(index) =>
+            setViewer((current) => (current ? { ...current, index } : null))
+          }
+          onClose={() => setViewer(null)}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={confirmClearAll}

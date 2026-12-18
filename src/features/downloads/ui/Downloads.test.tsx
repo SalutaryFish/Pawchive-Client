@@ -192,6 +192,30 @@ describe("downloads page", () => {
     await waitFor(() => expect(screen.getByAltText("Trip two")).toHaveAttribute("src", "http://127.0.0.1/media/tmp/b.jpg"));
   });
 
+  it("browses completed downloaded images from the main list by swipe", async () => {
+    const photo = (id: string, title: string, createdAt: number) => record({
+      id, title, createdAt, mediaKind: "image", fileName: id + ".jpg",
+      filePath: "/tmp/" + id + ".jpg", status: "completed", downloadedBytes: 100,
+    });
+    vi.mocked(api.listDownloads).mockResolvedValue([
+      photo("new", "Newest photo", 5),
+      record({ id: "pending", title: "Pending photo", mediaKind: "image", createdAt: 4 }),
+      photo("mid", "Middle photo", 3),
+      photo("old", "Oldest photo", 1),
+    ]);
+    vi.mocked(api.localMediaUrl).mockImplementation(async path => "http://127.0.0.1/media" + path);
+    wrapper(<DownloadsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "View Middle photo" }));
+    const viewer = await screen.findByRole("dialog", { name: "Image viewer" });
+    await waitFor(() => expect(screen.getByAltText("Middle photo")).toHaveAttribute("src", "http://127.0.0.1/media/tmp/mid.jpg"));
+    expect(within(viewer).getByText("2 / 3")).toBeInTheDocument();
+    fireEvent.touchStart(viewer, { touches: [{ clientX: 300, clientY: 200 }] });
+    fireEvent.touchMove(viewer, { touches: [{ clientX: 200, clientY: 205 }] });
+    fireEvent.touchEnd(viewer, { touches: [], changedTouches: [{ clientX: 180, clientY: 205 }] });
+    await waitFor(() => expect(screen.getByAltText("Oldest photo")).toHaveAttribute("src", "http://127.0.0.1/media/tmp/old.jpg"));
+    expect(within(viewer).getByText("3 / 3")).toBeInTheDocument();
+  });
+
   it("groups offline files by service and creator, or filters and sorts a flat list", async () => {
     vi.mocked(api.listDownloads).mockResolvedValue([
       record({ id: "1", title: "Clip", status: "completed", createdAt: 3 }),

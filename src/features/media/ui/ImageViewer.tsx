@@ -29,6 +29,10 @@ import { useImageViewerSource } from "../model/useImageViewerSource";
 import { useImageViewerGestures } from "../model/useImageViewerGestures";
 import { useImageViewerKeyboard } from "../model/useImageViewerKeyboard";
 import { useImageViewerWheel } from "../model/useImageViewerWheel";
+import { useImageViewerTransform } from "../model/useImageViewerTransform";
+
+/** Backdrop raster width. Upscaling a tiny raster gives a soft blur cheaply. */
+const BACKDROP_WIDTH = 24;
 
 export function ImageViewer({
   images,
@@ -59,8 +63,6 @@ export function ImageViewer({
   prefetchCount?: number;
   prefetchDirection?: "next" | "previous";
 }) {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [imageLoaded, setImageLoaded] = useState(false);
@@ -69,11 +71,15 @@ export function ImageViewer({
   const previousAutoHide = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLCanvasElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const image = images[index];
   const autoHideControls = isLandscape && (isMobile || fullscreen);
   const { displaySrc, progress, failed, handleImageError } =
     useImageViewerSource({ image, cacheMedia, offlineOnly });
+  const transform = useImageViewerTransform(imageRef, viewRef);
+  const { zoom, reset: resetTransform, repaint } = transform;
 
   useEffect(() => {
     setImageLoaded(false);
@@ -138,14 +144,16 @@ export function ImageViewer({
     index === images.length - 1 &&
     Boolean(onNextPost);
 
+  const toggleControls = useCallback(
+    () => setControlsVisible((visible) => !visible),
+    [],
+  );
   const gestures = useImageViewerGestures({
-    zoom,
-    pan,
-    setZoom,
-    setPan,
+    viewRef,
+    transform,
     onNext: goNext,
     onPrevious: goPrevious,
-    onToggleControls: () => setControlsVisible((visible) => !visible),
+    onToggleControls: toggleControls,
   });
   useImageViewerKeyboard({
     rootRef,
@@ -154,10 +162,14 @@ export function ImageViewer({
     onNext: goNext,
     onPrevious: goPrevious,
     onClose,
-    setZoom,
-    setPan,
+    transform,
   });
-  useImageViewerWheel({ rootRef, zoom, setZoom, setPan });
+  useImageViewerWheel({
+    rootRef,
+    transform,
+    onNext: goNext,
+    onPrevious: goPrevious,
+  });
 
   useEffect(() => {
     if (!comicMode || prefetchCount <= 0) return;
@@ -201,13 +213,44 @@ export function ImageViewer({
   ]);
 
   useEffect(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  }, [image?.url, image?.localPath]);
+    resetTransform();
+  }, [image?.url, image?.localPath, resetTransform]);
 
   useEffect(() => {
-    if (zoom <= 1) setPan({ x: 0, y: 0 });
-  }, [zoom]);
+    // The image element is keyed by its source, so a thumbnail that gives
+    // way to the full image needs the live transform applied again.
+    repaint();
+  }, [displaySrc, repaint]);
+
+  useEffect(() => {
+    // A full-screen CSS blur of the full-size image is repainted while the
+    // image above it moves, which made zoom and pan stutter. Draw the image
+    // into a tiny canvas once and let the browser upscale it instead.
+    if (!imageLoaded) return;
+    const source = imageRef.current;
+    const canvas = backdropRef.current;
+    if (!source || !canvas || !source.naturalWidth || !source.naturalHeight) {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      const height = Math.max(
+        1,
+        Math.round((BACKDROP_WIDTH * source.naturalHeight) / source.naturalWidth),
+      );
+      canvas.width = BACKDROP_WIDTH;
+      canvas.height = Math.min(height, BACKDROP_WIDTH * 4);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "medium";
+      try {
+        context.drawImage(source, 0, 0, canvas.width, canvas.height);
+      } catch {
+        // The backdrop is decorative.
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [displaySrc, imageLoaded]);
 
   useEffect(() => {
     if (previousAutoHide.current && !autoHideControls) {
@@ -298,19 +341,29 @@ export function ImageViewer({
       onTouchMove={gestures.onTouchMove}
       onTouchEnd={gestures.onTouchEnd}
       onTouchCancel={gestures.onTouchCancel}
+      onPointerDown={gestures.onPointerDown}
+      onPointerMove={gestures.onPointerMove}
+      onPointerUp={gestures.onPointerUp}
+      onPointerCancel={gestures.onPointerCancel}
     >
-      {displaySrc && !failed ? (
-        <img
-          key={`backdrop:${displaySrc}`}
-          src={displaySrc}
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl"
-          draggable={false}
-        />
-      ) : null}
+      <canvas
+        ref={backdropRef}
+        aria-hidden="true"
+        width={1}
+        height={1}
+        className={cn(
+          "pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-35",
+          (!displaySrc || failed) && "hidden",
+        )}
+      />
 
-      <div className="absolute inset-0 flex items-center justify-center overflow-hidden">
+      <div
+        ref={viewRef}
+        className={cn(
+          "absolute inset-0 flex items-center justify-center overflow-hidden",
+          zoom > 1 && "cursor-grab active:cursor-grabbing",
+        )}
+      >
         {displaySrc && !failed ? (
           <img
             key={displaySrc}
@@ -318,9 +371,6 @@ export function ImageViewer({
             src={displaySrc}
             alt={image.name}
             className="max-h-full max-w-full select-none object-contain"
-            style={{
-              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-            }}
             draggable={false}
             onLoad={() => setImageLoaded(true)}
             onError={handleImageError}
@@ -340,7 +390,7 @@ export function ImageViewer({
         )}
         {displaySrc && !failed && !imageLoaded ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-black/45 px-4 py-3 text-white/70 backdrop-blur-sm">
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-black/60 px-4 py-3 text-white/70">
               <LoaderCircle className="h-5 w-5 animate-spin" />
               <span className="text-[10px]">
                 {progress !== null
@@ -414,7 +464,7 @@ export function ImageViewer({
           aria-label={previousIsPost ? "Previous post" : "Previous image"}
           onClick={goPrevious}
           disabled={comicLoading || comicPreviousLoading}
-          className="absolute left-3 top-1/2 z-10 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/10 bg-black/35 text-white/70 backdrop-blur transition hover:bg-black/65 hover:text-white disabled:cursor-wait disabled:opacity-60"
+          className="absolute left-3 top-1/2 z-10 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/10 bg-black/50 text-white/70 transition-colors hover:bg-black/70 hover:text-white disabled:cursor-wait disabled:opacity-60"
         >
           {comicPreviousLoading ? (
             <LoaderCircle className="h-5 w-5 animate-spin" />
@@ -429,7 +479,7 @@ export function ImageViewer({
           aria-label={nextIsPost ? "Next post" : "Next image"}
           onClick={goNext}
           disabled={comicLoading || comicPreviousLoading}
-          className="absolute right-3 top-1/2 z-10 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/10 bg-black/35 text-white/70 backdrop-blur transition hover:bg-black/65 hover:text-white disabled:cursor-wait disabled:opacity-60"
+          className="absolute right-3 top-1/2 z-10 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/10 bg-black/50 text-white/70 transition-colors hover:bg-black/70 hover:text-white disabled:cursor-wait disabled:opacity-60"
         >
           {comicLoading ? (
             <LoaderCircle className="h-5 w-5 animate-spin" />

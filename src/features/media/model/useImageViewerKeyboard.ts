@@ -1,6 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import { topModalDialog } from "../../../shared/lib/a11y";
 import { currentWindow } from "../../../shared/lib/window";
+import type { ImageViewerTransform } from "./useImageViewerTransform";
 
 /** Keyboard navigation, zoom shortcuts and the focus trap for the viewer. */
 export function useImageViewerKeyboard({
@@ -10,8 +11,7 @@ export function useImageViewerKeyboard({
   onNext,
   onPrevious,
   onClose,
-  setZoom,
-  setPan,
+  transform,
 }: {
   rootRef: RefObject<HTMLDivElement | null>;
   fullscreen: boolean;
@@ -19,9 +19,9 @@ export function useImageViewerKeyboard({
   onNext: () => void;
   onPrevious: () => void;
   onClose: () => void;
-  setZoom: (zoom: number | ((value: number) => number)) => void;
-  setPan: (pan: { x: number; y: number }) => void;
+  transform: ImageViewerTransform;
 }) {
+  const { get, set, zoomAt } = transform;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // A shared dialog (for example a password prompt) overlays the viewer.
@@ -74,24 +74,24 @@ export function useImageViewerKeyboard({
       } else if (event.key === "ArrowRight") {
         onNext();
       } else if (event.key === "+" || event.key === "=") {
-        setZoom((value) => Math.min(value + 0.25, 5));
+        zoomAt(get().zoom + 0.25);
       } else if (event.key === "-") {
-        setZoom((value) => Math.max(value - 0.25, 1));
+        zoomAt(get().zoom - 0.25);
       } else if (event.key === "0") {
-        setZoom(1);
-        setPan({ x: 0, y: 0 });
+        set({ zoom: 1, x: 0, y: 0 });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
     fullscreen,
+    get,
     onClose,
     onNext,
     onPrevious,
     rootRef,
+    set,
     setFullscreen,
-    setPan,
-    setZoom,
+    zoomAt,
   ]);
 }

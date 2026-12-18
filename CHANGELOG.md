@@ -8,6 +8,20 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep image viewer zoom, pan and pinch smooth. Transforms are applied once
+  per frame outside React, and the blurred backdrop and blurred buttons no
+  longer repaint while the image moves.
+- Browse every completed downloaded image from the Downloads list in the
+  viewer, in the current filter and sort order, instead of only the image
+  that was opened.
+
+### Added
+
+- Swipe between images in the viewer with the image following the finger,
+  drag with the mouse, or use a two-finger horizontal trackpad swipe. Pinch
+  zoom stays anchored under the fingers, and the mouse can drag a zoomed
+  image.
+
 - Ignore duplicate errors while refreshing cloud playback, restart playback
   with a fresh source on Retry and reuse overlapping video index reads on iOS.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isHlsUrl } from "../../player/model/sourceRecovery";
-import { clampPan } from "./useImageViewerGestures";
+import { clampPan } from "./useImageViewerTransform";
 
 describe("media URL helpers", () => {
   it("recognizes HLS manifests with query strings", () => {

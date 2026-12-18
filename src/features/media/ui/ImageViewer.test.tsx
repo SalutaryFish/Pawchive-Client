@@ -246,4 +246,46 @@ describe("image viewer comic mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Comic mode on" }));
     expect(toggle).toHaveBeenCalledTimes(1);
   });
+
+  it("changes image with a trackpad swipe or a mouse drag, not a short drag", () => {
+    // jsdom has no PointerEvent; give mouse drags their pointer fields.
+    class FakePointerEvent extends MouseEvent {
+      pointerType: string;
+      pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerType = init.pointerType ?? "";
+        this.pointerId = init.pointerId ?? 0;
+      }
+    }
+    vi.stubGlobal("PointerEvent", FakePointerEvent);
+    const onIndexChange = vi.fn();
+    render(
+      <ImageViewer
+        images={[image("one.jpg"), image("two.jpg"), image("three.jpg")]}
+        index={1}
+        onIndexChange={onIndexChange}
+        onClose={() => undefined}
+      />,
+    );
+    const viewer = screen.getByRole("dialog", { name: "Image viewer" });
+
+    fireEvent.wheel(viewer, { deltaX: 60, deltaY: 2 });
+    fireEvent.wheel(viewer, { deltaX: 60, deltaY: 0 });
+    fireEvent.wheel(viewer, { deltaX: 60, deltaY: 0 });
+    expect(onIndexChange).toHaveBeenCalledTimes(1);
+    expect(onIndexChange).toHaveBeenLastCalledWith(2);
+
+    const mouse = { pointerType: "mouse", pointerId: 1, button: 0 };
+    fireEvent.pointerDown(viewer, { ...mouse, clientX: 300, clientY: 200 });
+    fireEvent.pointerMove(viewer, { ...mouse, clientX: 290, clientY: 200 });
+    fireEvent.pointerUp(viewer, { ...mouse, clientX: 290, clientY: 200 });
+    expect(onIndexChange).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerDown(viewer, { ...mouse, clientX: 200, clientY: 200 });
+    fireEvent.pointerMove(viewer, { ...mouse, clientX: 300, clientY: 210 });
+    fireEvent.pointerUp(viewer, { ...mouse, clientX: 320, clientY: 210 });
+    expect(onIndexChange).toHaveBeenCalledTimes(2);
+    expect(onIndexChange).toHaveBeenLastCalledWith(0);
+  });
 });
