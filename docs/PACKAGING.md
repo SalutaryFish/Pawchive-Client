@@ -117,6 +117,11 @@ Android builds are checked by
 builds unsigned ARM64 and ARMv7 release APKs for relevant pushes to `dev`
 and `main`, pull requests and manual runs. It keeps them as CI artifacts.
 
+[`.github/workflows/ios.yml`](../.github/workflows/ios.yml) builds an
+unsigned IPA on macOS for the same events and keeps it as the
+`pawchive-ios-ipa` artifact for 14 days. Sign it like a release IPA to test a
+branch on a device.
+
 [Mobile Release](../.github/workflows/mobile-release.yml) resolves the tag
 to a single commit. Its Android job signs both APKs with the persistent key
 from the `android-signing` environment and verifies their fingerprints.

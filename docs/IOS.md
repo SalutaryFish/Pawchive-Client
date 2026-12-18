@@ -104,6 +104,11 @@ The IPA is written to
 until it is signed with an Apple development certificate and provisioning
 profile.
 
+Without a Mac, the [iOS workflow](../.github/workflows/ios.yml) builds the
+same unsigned IPA for pushes to `dev` and `main` and for manual runs. Download
+the `pawchive-ios-ipa` artifact from the run and sign it with KSign or another
+signing tool.
+
 ## Install with KSign
 
 KSign can install the official unsigned IPA directly from the project's

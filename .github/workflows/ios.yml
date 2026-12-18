@@ -1,0 +1,79 @@
+name: iOS
+
+# Unsigned development IPA for testing a branch on a device. Release IPAs are
+# built by the Mobile Release workflow and attached to a release instead.
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "scripts/ios.sh"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "scripts/ios.sh"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: iOS unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Ensure CocoaPods is available
+        run: |
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
+          fi
+
+      - name: Build unsigned IPA
+        run: sh scripts/ios.sh build --no-sign --export-method debugging --ci
+
+      - name: Collect IPA
+        run: |
+          IPA=$(find src-tauri/gen/apple/build -name '*.ipa' -print -quit)
+          if [ -z "$IPA" ]; then
+            echo "No IPA was produced" >&2
+            exit 1
+          fi
+          mkdir -p ipa
+          cp "$IPA" "ipa/Pawchive_${GITHUB_SHA::7}_ios-unsigned.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pawchive-ios-ipa
+          path: ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 14
