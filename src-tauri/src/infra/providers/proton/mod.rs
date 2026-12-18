@@ -131,11 +131,13 @@ fn prune<T>(cache: &mut HashMap<String, Timed<T>>, ttl: Duration, max: usize) {
 }
 
 /// Shared resolver and short-lived cache for Proton public links.
+#[derive(Clone)]
 pub struct ProtonResolver {
+    inflight: Arc<super::inflight::Inflight<ProtonFile>>,
     config: ProtonClientConfiguration,
-    clients: Mutex<HashMap<String, Timed<ProtonDrivePublicLinkClient>>>,
-    files: Mutex<HashMap<String, Timed<ProtonFile>>>,
-    folders: Mutex<HashMap<String, Timed<Vec<ProtonFile>>>>,
+    clients: Arc<Mutex<HashMap<String, Timed<ProtonDrivePublicLinkClient>>>>,
+    files: Arc<Mutex<HashMap<String, Timed<ProtonFile>>>>,
+    folders: Arc<Mutex<HashMap<String, Timed<Vec<ProtonFile>>>>>,
     passwords: Arc<ProviderPasswords>,
 }
 
@@ -154,9 +156,10 @@ impl ProtonResolver {
             .with_user_agent(format!("Pawchive/{}", env!("CARGO_PKG_VERSION")));
         Self {
             config,
-            clients: Mutex::new(HashMap::new()),
-            files: Mutex::new(HashMap::new()),
-            folders: Mutex::new(HashMap::new()),
+            inflight: Arc::default(),
+            clients: Arc::default(),
+            files: Arc::default(),
+            folders: Arc::default(),
             passwords,
         }
     }
@@ -171,20 +174,11 @@ impl ProtonResolver {
             return Ok(file);
         }
 
-        let client = self.client_for(&link).await?;
-        let (uid, node) = self.open_node(&link, &client).await?;
-        if node.is_folder() {
-            return Err(AppError::Validation(
-                "this Proton Drive link is a folder; open the post to list its files".into(),
-            ));
-        }
-        let file = self.file_from_node(&link, &client, uid, node).await?;
-        let child_key = self.cache_key(&link, &file.url());
-        self.cache_file(key.clone(), file.clone());
-        if child_key != key {
-            self.cache_file(child_key, file.clone());
-        }
-        Ok(file)
+        let resolver = self.clone();
+        let url = raw.to_owned();
+        self.inflight
+            .run(key, async move { resolver.resolve_fresh(&url).await })
+            .await
     }
 
     /// Resolve fresh metadata after a failed stream. The file cache is

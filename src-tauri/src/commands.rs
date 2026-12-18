@@ -308,13 +308,17 @@ pub async fn get_post_summary(
     creator_id: String,
     post_id: String,
     resolve_drive_info: Option<bool>,
+    request_id: Option<String>,
 ) -> AppResult<PostSummary> {
-    PostService::new(st(&state))
-        .summary(
-            &service,
-            &creator_id,
-            &post_id,
-            resolve_drive_info.unwrap_or(false),
+    state
+        .cancellable(
+            request_id,
+            PostService::new(st(&state)).summary(
+                &service,
+                &creator_id,
+                &post_id,
+                resolve_drive_info.unwrap_or(false),
+            ),
         )
         .await
 }
@@ -335,6 +339,7 @@ pub async fn get_post(
 #[tauri::command]
 pub async fn resolve_post_attachments(
     state: State<'_, AppState>,
+    request_id: Option<String>,
     attachments: Vec<Attachment>,
     service: Option<String>,
     creator_id: Option<String>,
@@ -348,12 +353,15 @@ pub async fn resolve_post_attachments(
         )),
         _ => None,
     };
-    PostService::new(st(&state))
-        .resolve_attachments(
-            attachments,
-            cache_key.as_ref().map(|(service, creator_id, post_id)| {
-                (service.as_str(), creator_id.as_str(), post_id.as_str())
-            }),
+    state
+        .cancellable(
+            request_id,
+            PostService::new(st(&state)).resolve_attachments(
+                attachments,
+                cache_key.as_ref().map(|(service, creator_id, post_id)| {
+                    (service.as_str(), creator_id.as_str(), post_id.as_str())
+                }),
+            ),
         )
         .await
 }
@@ -487,11 +495,12 @@ pub async fn delete_playlist(state: State<'_, AppState>, id: i64) -> AppResult<(
 
 #[tauri::command]
 pub async fn list_playlist_items(
+    app: AppHandle,
     state: State<'_, AppState>,
     playlist_id: i64,
 ) -> AppResult<Vec<PlaylistItem>> {
     LibraryService::new(st(&state))
-        .list_playlist_items(playlist_id)
+        .list_playlist_items(playlist_id, Some(app))
         .await
 }
 
@@ -644,11 +653,13 @@ pub async fn clear_all_downloads(state: State<'_, AppState>) -> AppResult<u64> {
 
 #[tauri::command]
 pub async fn list_downloads(
+    app: AppHandle,
+    active_only: Option<bool>,
     state: State<'_, AppState>,
     offline: Option<bool>,
 ) -> AppResult<Vec<DownloadRecord>> {
     DownloadService::new(st(&state))
-        .list(offline.unwrap_or(false))
+        .list(offline.unwrap_or(false), active_only.unwrap_or(false), app)
         .await
 }
 
@@ -728,7 +739,7 @@ pub async fn resolve_media(
     cache_playback: Option<bool>,
 ) -> AppResult<ResolvedMediaInfo> {
     let service = MediaService::new(st(&state));
-    service
+    state
         .cancellable(
             request_id,
             service.resolve(
@@ -868,7 +879,7 @@ pub async fn get_image_dimensions(
     local_path: Option<String>,
 ) -> AppResult<Option<MediaDimensions>> {
     let service = MediaService::new(st(&state));
-    service
+    state
         .cancellable(request_id, async {
             match local_path {
                 Some(path) => service.local_dimensions(path).await,
@@ -885,7 +896,7 @@ pub async fn get_media_size(
     request_id: Option<String>,
 ) -> AppResult<Option<u64>> {
     let service = MediaService::new(st(&state));
-    service.cancellable(request_id, service.size(&url)).await
+    state.cancellable(request_id, service.size(&url)).await
 }
 
 #[tauri::command]

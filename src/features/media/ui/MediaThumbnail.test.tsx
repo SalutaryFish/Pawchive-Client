@@ -1,11 +1,66 @@
 import { api } from "../../../shared/api";
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MediaThumbnail } from "./MediaThumbnail";
 
 describe("media thumbnail", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("resolves provider images only near the viewport and refreshes once", async () => {
+    const mediaUrl = "https://www.dropbox.com/s/abc/photo.jpg";
+    const media = { name: "photo.jpg", size: 1024, kind: "image" as const, provider: "dropbox" as const };
+    const resolve = vi.spyOn(api, "resolveMedia")
+      .mockResolvedValueOnce({ ...media, url: "http://127.0.0.1/media/first" })
+      .mockResolvedValueOnce({ ...media, url: "http://127.0.0.1/media/second" });
+    let visible!: () => void;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(cb: (entries: {isIntersecting: boolean}[]) => void) {
+        visible = () => cb([{isIntersecting: true}]);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      const view = render(<MediaThumbnail kind="image" mediaUrl={mediaUrl} />);
+      expect(resolve).not.toHaveBeenCalled();
+      expect(view.container.querySelector("img")).toBeNull();
+      act(visible);
+      const image = () => view.container.querySelector("img")!;
+      await waitFor(() => expect(image().src).toContain("/first"));
+      fireEvent.error(image());
+      await waitFor(() => expect(image().src).toContain("/second"));
+      fireEvent.error(image());
+      await waitFor(() => expect(image()).toBeNull());
+      expect(resolve).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("only registers the visible ends of a 300-image provider gallery", async () => {
+    const urls = Array.from({ length: 300 }, (_, i) => `https://www.dropbox.com/s/abc/${i}.jpg`);
+    const resolve = vi.spyOn(api, "resolveMedia").mockResolvedValue({
+      name: "photo.jpg", size: 1024, kind: "image", provider: "dropbox", url: "http://127.0.0.1/media/token",
+    });
+    const show: (() => void)[] = [];
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+        show.push(() => cb([{ isIntersecting: true }]));
+      }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      const view = render(<>{urls.map(url => <MediaThumbnail key={url} kind="image" mediaUrl={url} />)}</>);
+      expect(resolve).not.toHaveBeenCalled();
+      act(() => { show[0](); show[299](); });
+      await waitFor(() => expect(view.container.querySelectorAll("img")).toHaveLength(2));
+      expect(resolve.mock.calls.map(([url]) => url)).toEqual([urls[0], urls[299]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("shows an image that is already cached", () => {

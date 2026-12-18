@@ -99,11 +99,14 @@ fn trim_resolved_media(cache: &mut HashMap<String, Timed<RemoteMedia>>) {
 
 /// Shared resolver and short-lived cache for Google Drive, Dropbox, GoFile
 /// and Nextcloud.
+#[derive(Clone)]
 pub struct RemoteResolver {
+    inflight: Arc<super::inflight::Inflight<RemoteMedia>>,
+    password_generation: Arc<std::sync::atomic::AtomicU64>,
     client: reqwest::Client,
-    gofile: GofileResolver,
+    gofile: Arc<GofileResolver>,
     passwords: Arc<ProviderPasswords>,
-    cache: Mutex<HashMap<String, Timed<RemoteMedia>>>,
+    cache: Arc<Mutex<HashMap<String, Timed<RemoteMedia>>>>,
 }
 
 impl RemoteResolver {
@@ -114,10 +117,12 @@ impl RemoteResolver {
 
     pub fn with_passwords(client: reqwest::Client, passwords: Arc<ProviderPasswords>) -> Self {
         Self {
-            gofile: GofileResolver::new(client.clone()),
+            inflight: Arc::default(),
+            password_generation: Arc::default(),
+            gofile: Arc::new(GofileResolver::new(client.clone())),
             client,
             passwords,
-            cache: Mutex::new(HashMap::new()),
+            cache: Arc::default(),
         }
     }
 
@@ -144,16 +149,37 @@ impl RemoteResolver {
             provider_for_url(&key),
             MediaProvider::Pawchive | MediaProvider::External
         );
-        if cacheable && !refresh {
-            let mut cache = self.cache.lock().await;
-            cache.retain(|_, hit| hit.fresh(RESOLVE_TTL));
-            if let Some(hit) = cache.get(&key) {
+        if !cacheable {
+            return self.resolve_uncached(&key).await;
+        }
+        let generation = self
+            .password_generation
+            .load(std::sync::atomic::Ordering::Acquire);
+        if refresh {
+            return self.fetch_and_cache(key, generation).await;
+        }
+        {
+            let cache = self.cache.lock().await;
+            if let Some(hit) = cache.get(&key).filter(|hit| hit.fresh(RESOLVE_TTL)) {
                 return Ok(hit.value.clone());
             }
         }
+        let resolver = self.clone();
+        self.inflight
+            .run(format!("{generation}:{key}"), async move {
+                resolver.fetch_and_cache(key, generation).await
+            })
+            .await
+    }
+
+    async fn fetch_and_cache(&self, key: String, generation: u64) -> AppResult<RemoteMedia> {
         let media = self.resolve_uncached(&key).await?;
-        if cacheable {
-            let mut cache = self.cache.lock().await;
+        let mut cache = self.cache.lock().await;
+        if self
+            .password_generation
+            .load(std::sync::atomic::Ordering::Acquire)
+            == generation
+        {
             cache.insert(
                 key,
                 Timed {
@@ -216,6 +242,8 @@ impl RemoteResolver {
             return;
         };
         let mut cache = self.cache.lock().await;
+        self.password_generation
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         cache.retain(|url, _| nextcloud::password_key(url).as_deref() != Some(key.as_str()));
     }
 
@@ -593,6 +621,10 @@ pub async fn expand_folders(
     let mut seen_urls: std::collections::HashSet<String> =
         attachments.iter().map(|file| file.url.clone()).collect();
     for mut attachment in attachments {
+        if attachment.local_path.is_some() {
+            expanded.push(attachment);
+            continue;
+        }
         match expand_one(mega, proton, remote, &attachment.url).await {
             FolderExpansion::Keep => expanded.push(attachment),
             FolderExpansion::Files(files) => {

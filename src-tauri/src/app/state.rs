@@ -3,6 +3,7 @@ use crate::infra::local_http::LocalMediaServer;
 use crate::infra::pawchive_api::ApiClient;
 use crate::infra::sqlite::Db;
 use crate::shared::config::PawchiveConfig;
+use crate::shared::error::{AppError, AppResult};
 use crate::shared::models::{AccountSession, AccountState, AppSettings};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -76,6 +77,21 @@ impl AppState {
         if let Ok(mut current) = self.account.write() {
             *current = session;
         }
+    }
+
+    pub(crate) async fn cancellable<T>(
+        &self,
+        id: Option<String>,
+        task: impl std::future::Future<Output = AppResult<T>>,
+    ) -> AppResult<T> {
+        let Some(id) = id else { return task.await };
+        let token = self.register_cancel(&id);
+        let result = tokio::select! {
+            _ = token.cancelled() => Err(AppError::Cancelled),
+            result = task => result,
+        };
+        self.finish_cancel(&id);
+        result
     }
 
     pub fn register_cancel(&self, request_id: &str) -> CancellationToken {

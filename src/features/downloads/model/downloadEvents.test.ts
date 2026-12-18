@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DownloadRecord } from "../../../shared/types";
-import { mergeDownloadProgress } from "./downloadEvents";
+import { mergeDownloadProgress, reconcileActive } from "./downloadEvents";
 
 function record(id: string, downloadedBytes = 0): DownloadRecord {
   return {
@@ -43,4 +43,14 @@ describe("download progress merging", () => {
     ]);
     expect(mergeDownloadProgress(undefined, record("new", 5))).toBeUndefined();
   });
+});
+
+it("requests a history refresh only when active membership changes", () => {
+  const history = [{...record("done"), status: "completed" as const}, record("active",50)];
+  expect(reconcileActive(history, [])).toBeNull();
+  expect(reconcileActive(history, [record("new")])).toBeNull();
+  expect(reconcileActive(history, [record("active",40)])).toBe(history);
+  const next = reconcileActive(history,[record("active",75)]);
+  expect(next?.[0]).toBe(history[0]);
+  expect(next?.[1].downloadedBytes).toBe(75);
 });

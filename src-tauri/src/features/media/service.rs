@@ -88,21 +88,6 @@ impl MediaService {
         .await
     }
 
-    pub(crate) async fn cancellable<T>(
-        &self,
-        id: Option<String>,
-        task: impl std::future::Future<Output = AppResult<T>>,
-    ) -> AppResult<T> {
-        let Some(id) = id else { return task.await };
-        let token = self.state.register_cancel(&id);
-        let result = tokio::select! {
-            _ = token.cancelled() => Err(AppError::Cancelled),
-            result = task => result,
-        };
-        self.state.finish_cancel(&id);
-        result
-    }
-
     pub(crate) async fn local_dimensions(
         &self,
         path: String,

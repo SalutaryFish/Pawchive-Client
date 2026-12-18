@@ -189,3 +189,19 @@ The player relies on the system webview's media engine for the actual request.
 - The disk media cache defaults to 512 MB. Active views, live file reads
   and newly issued links can temporarily keep it over budget. After an
   overrun, releasing a view triggers a delayed check of the current limit.
+
+## Library and gallery checks
+
+- Delay artwork responses and start a playlist. Local path validation still
+  runs before playback. Cover backfill groups up to eight posts per list,
+  runs two lookups at a time across lists and batches durable URLs in SQLite.
+- Open a 300-image provider folder and scroll to the end. Known images skip
+  per-file probes during enrichment. Preview failures fall back to a loopback
+  URL and a failed loopback image gets one refresh. Leave the post during
+  enrichment and verify that a concurrent player request can finish.
+- Keep Downloads visible for a minute. Progress events update rows and a
+  15-second timer checks active rows only. Check full history after a missed
+  completion, a folder change and returning to the app. Migration 0008 adds
+  partial indexes for active transfers and completed downloads by post.
+- With a long player queue, position changes should cause zero queue encodings.
+  Move to the next track and verify that saved history starts at that track.

@@ -1,4 +1,6 @@
-import { rememberDimensions } from "../model/metadata";
+import { useInView } from "../../../shared/lib/useInView";
+import { needsMediaResolution } from "../model/providers";
+import { rememberDimensions, scheduleMetadata } from "../model/metadata";
 import {
   Download,
   FileText,
@@ -10,6 +12,50 @@ import { memo, useEffect, useRef, useState } from "react";
 import { api } from "../../../shared/api";
 import { cn } from "../../../shared/lib/format";
 import type { MediaKind } from "../../../shared/types";
+
+function ProviderImage({ url, preview, className }: {
+  url: string;
+  preview?: string | null;
+  className?: string;
+}) {
+  const { ref, inView } = useInView<HTMLSpanElement>("240px", false);
+  const [attempt, setAttempt] = useState(0);
+  const [source, setSource] = useState<string | null>(null);
+  const hasPreview = preview && preview !== url && !preview.startsWith("http://127.0.0.1");
+  const showPreview = hasPreview && attempt === 0;
+  const resolutionAttempt = attempt - (hasPreview ? 1 : 0);
+
+  useEffect(() => {
+    if (!inView || source || showPreview || resolutionAttempt > 1) return;
+    return scheduleMetadata(async (signal) => {
+      const media = await api.resolveMedia(url, resolutionAttempt === 1, signal);
+      if (!signal.aborted) setSource(media.url);
+    });
+  }, [inView, resolutionAttempt, showPreview, source, url]);
+
+  const src = showPreview ? preview : source;
+  return (
+    <span ref={ref} className={cn("block shrink-0 overflow-hidden rounded-lg", className)}>
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          className="h-full w-full object-cover"
+          onLoad={({ currentTarget }) => {
+            if (!showPreview) rememberDimensions(url, currentTarget.naturalWidth, currentTarget.naturalHeight);
+          }}
+          onError={() => {
+            setSource(null);
+            setAttempt((value) => value + 1);
+          }}
+        />
+      ) : <ImageIcon className="m-auto h-5 w-5 text-dim" />}
+    </span>
+  );
+}
 
 /**
  * Thumbnail for downloaded or queued media. Images and known artwork render
@@ -96,7 +142,7 @@ export const MediaThumbnail = memo(function MediaThumbnail({
   const imageSources = [
     ...new Set(
       (kind === "image"
-        ? [localUrl, thumbnailUrl, mediaUrl]
+        ? [localUrl, thumbnailUrl, mediaUrl && !needsMediaResolution(mediaUrl) ? mediaUrl : null]
         : [thumbnailUrl]
       ).filter((value): value is string => Boolean(value)),
     ),
@@ -181,6 +227,11 @@ export const MediaThumbnail = memo(function MediaThumbnail({
       setVideoFrameFailed(true);
     }
   };
+
+  if (kind === "image" && mediaUrl && needsMediaResolution(mediaUrl) &&
+      (!localPath || localState === "failed")) {
+    return <ProviderImage key={mediaUrl} url={mediaUrl} preview={thumbnailUrl} className={className} />;
+  }
 
   if (imageSrc) {
     return (

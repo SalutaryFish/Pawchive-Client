@@ -117,6 +117,7 @@ describe("post media loader", () => {
     expect(result.attachments).toEqual(resolved);
     expect(result.post).toBe(fast.post);
     expect(api.resolvePostAttachments).toHaveBeenCalledWith(fast.attachments, {
+      signal: expect.any(AbortSignal),
       service: "patreon",
       creatorId: "creator-1",
       postId: "post-1",
@@ -148,6 +149,24 @@ describe("post media loader", () => {
 
     expect(api.getPost).toHaveBeenCalledTimes(1);
     expect(api.resolvePostAttachments).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts enrichment only after both callers leave", async () => {
+    const one = new AbortController();
+    const two = new AbortController();
+    const args = { queryClient: makeClient(), service: "patreon", creatorId: "1", postId: "2" };
+    vi.mocked(api.getPost).mockResolvedValue(postDetail({ attachments: [attachment({ resolving: true })] }));
+    vi.mocked(api.resolvePostAttachments).mockReturnValue(new Promise(() => {}));
+    const first = loadPostMedia({ ...args, signal: one.signal });
+    const second = loadPostMedia({ ...args, signal: two.signal });
+    await waitFor(() => expect(api.resolvePostAttachments).toHaveBeenCalledTimes(1));
+    const signal = vi.mocked(api.resolvePostAttachments).mock.calls[0][1]!.signal!;
+    one.abort();
+    expect(signal.aborted).toBe(false);
+    two.abort();
+    expect(signal.aborted).toBe(true);
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    await expect(second).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("rejects before starting when the signal is already aborted", async () => {

@@ -97,8 +97,16 @@ impl Db {
     }
 
     pub fn list_downloads(&self) -> AppResult<Vec<DownloadRecord>> {
+        self.download_rows("ORDER BY d.created_at DESC")
+    }
+
+    pub fn active_downloads(&self) -> AppResult<Vec<DownloadRecord>> {
+        self.download_rows("WHERE d.status IN ('queued','downloading') ORDER BY d.created_at DESC")
+    }
+
+    fn download_rows(&self, tail: &str) -> AppResult<Vec<DownloadRecord>> {
         self.with_conn(|conn| {
-            let sql = download_query("ORDER BY d.created_at DESC");
+            let sql = download_query(tail);
             let mut stmt = conn.prepare(&sql)?;
             let rows = stmt
                 .query_map([], map_download)?
@@ -190,16 +198,6 @@ impl Db {
             };
             conn.execute("DELETE FROM downloads", [])?;
             Ok(records)
-        })
-    }
-
-    pub fn set_download_thumbnail(&self, id: &str, thumbnail_url: &str) -> AppResult<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE downloads SET thumbnail_url = ?2 WHERE id = ?1",
-                params![id, thumbnail_url],
-            )?;
-            Ok(())
         })
     }
 

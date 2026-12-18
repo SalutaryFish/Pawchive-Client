@@ -73,7 +73,15 @@ once when a provider stream fails and a cached URL or token may be stale.
 `resolve_post_attachments` accepts optional `service`, `creatorId` and `postId`.
 When all three are present, a successful enrichment seeds the ten-minute post
 media cache so a later `get_post` reuses the resolved attachments. Callers that
-omit them keep the previous behavior.
+omit them keep the previous behavior. Both `resolve_post_attachments` and
+`get_post_summary` accept an optional `requestId` for cancellation. Provider
+image URLs in the post cache identify the file. The thumbnail component obtains
+short-lived loopback URLs when the image approaches the viewport.
+
+Online `list_downloads` accepts `activeOnly` (default false). When true it
+returns only queued and downloading rows and skips filesystem checks and
+artwork. Offline lists always use the completed-file path. Missing covers
+can arrive after `list_downloads` or `list_playlist_items` returns.
 
 Command function names, parameter names, camelCase DTO fields and `AppError`
 codes/messages/retryability stay unchanged.
@@ -129,6 +137,9 @@ Legacy backups and empty library lists never clear local library data.
 
 ## Tauri events
 
+- `library://artwork` carries an array of covers for one playlist or downloads.
+  Each entry has `playlistId` (null for downloads), string row `ids`, `service`,
+  `creatorId`, `postId` and `thumbnailUrl`. Only fill matching rows without covers.
 - `download://progress`
 - `download://complete`
 - `download://error`

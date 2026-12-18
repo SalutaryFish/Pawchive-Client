@@ -239,13 +239,15 @@ export const api = {
     creatorId: string;
     postId: string;
     resolveDriveInfo?: boolean;
+    signal?: AbortSignal;
   }) =>
-    call<PostSummary>("get_post_summary", {
+    cancellable(params.signal, (requestId) => call<PostSummary>("get_post_summary", {
+      requestId,
       service: params.service,
       creatorId: params.creatorId,
       postId: params.postId,
       resolveDriveInfo: params.resolveDriveInfo,
-    }),
+    })),
   getPost: (params: {
     service: string;
     creatorId: string;
@@ -262,14 +264,15 @@ export const api = {
     ),
   resolvePostAttachments: (
     attachments: Attachment[],
-    post?: { service: string; creatorId: string; postId: string },
+    post?: { service: string; creatorId: string; postId: string; signal?: AbortSignal },
   ) =>
-    call<Attachment[]>("resolve_post_attachments", {
+    cancellable(post?.signal, (requestId) => call<Attachment[]>("resolve_post_attachments", {
+      requestId,
       attachments,
       service: post?.service,
       creatorId: post?.creatorId,
       postId: post?.postId,
-    }),
+    })),
   getPostComments: (params: {
     service: string;
     creatorId: string;
@@ -372,7 +375,8 @@ export const api = {
   retryDownload: (id: string) => call<DownloadRecord>("retry_download", { id }),
   clearCompletedDownloads: () => call<number>("clear_completed_downloads"),
   clearAllDownloads: () => call<number>("clear_all_downloads"),
-  listDownloads: (offline = false) => call<DownloadRecord[]>("list_downloads", { offline }),
+  listDownloads: (offline = false, activeOnly = false) =>
+    call<DownloadRecord[]>("list_downloads", { offline, activeOnly }),
   openDownloadsFolder: () => call<void>("open_downloads_folder"),
 
   getAccountState: () => call<AccountState>("get_account_state"),

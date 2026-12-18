@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../../migrations/0005_creator_imported.sql"),
     include_str!("../../../migrations/0006_playlist_position.sql"),
     include_str!("../../../migrations/0007_media_lookups.sql"),
+    include_str!("../../../migrations/0008_download_indexes.sql"),
 ];
 
 /// Preserve the raw corrupt settings row before the app falls back to defaults.
@@ -33,6 +34,17 @@ fn backup_corrupt_settings(conn: &Connection, raw: &str) {
         "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
         params![key, raw],
     );
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Artwork {
+    pub playlist_id: Option<i64>,
+    pub ids: Vec<String>,
+    pub service: String,
+    pub creator_id: String,
+    pub post_id: String,
+    pub thumbnail_url: String,
 }
 
 /// SQLite persistence layer. A single connection guarded by a mutex is plenty
@@ -95,7 +107,25 @@ impl Db {
         f(&conn)
     }
 
-    /* ------------------------------- settings ------------------------------ */
+    pub(crate) fn save_artwork(&self, covers: &[Artwork]) -> AppResult<()> {
+        self.with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            for cover in covers {
+                if cover.thumbnail_url.contains(['?', '#']) { continue; }
+                let sql = if cover.playlist_id.is_some() {
+                    "UPDATE playlist_items SET thumbnail_url=?1 WHERE id=?2 AND service=?3 AND creator_id=?4 AND post_id=?5 AND thumbnail_url IS NULL"
+                } else {
+                    "UPDATE downloads SET thumbnail_url=?1 WHERE id=?2 AND service=?3 AND creator_id=?4 AND post_id=?5 AND thumbnail_url IS NULL"
+                };
+                let mut update = tx.prepare_cached(sql)?;
+                for id in &cover.ids {
+                    update.execute(params![cover.thumbnail_url,id,cover.service,cover.creator_id,cover.post_id])?;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
 
     pub fn load_settings(&self) -> AppResult<AppSettings> {
         self.with_conn(|conn| {
@@ -521,6 +551,45 @@ mod tests {
         assert_eq!(db.get_playlist(playlist.id).unwrap().unwrap().name, "Later");
         db.delete_playlist(playlist.id).unwrap();
         assert!(db.list_playlist_items(playlist.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn download_indexes_upgrade_preserves_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.sqlite3");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for sql in &MIGRATIONS[..7] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.execute_batch("PRAGMA user_version=7;
+              INSERT INTO downloads(id,url,file_name,file_path,status,created_at,updated_at,service,creator_id,post_id)
+              VALUES ('a','url','file','path','completed',1,1,'patreon','42','3'),
+                     ('b','url','file','path','queued',2,2,'patreon','42','3');").unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(
+            db.active_downloads()
+                .unwrap()
+                .iter()
+                .map(|r| r.id.as_str())
+                .collect::<Vec<_>>(),
+            ["b"]
+        );
+        assert_eq!(
+            db.downloads_for_post("patreon", "42", "3").unwrap()[0].id,
+            "a"
+        );
+        db.with_conn(|conn| {
+            for (query,index) in [
+                ("SELECT * FROM downloads WHERE service='patreon' AND creator_id='42' AND post_id='3' AND status='completed' ORDER BY created_at DESC","idx_completed_download_post"),
+                ("SELECT * FROM downloads WHERE status IN ('queued','downloading') ORDER BY created_at DESC","idx_active_downloads")
+            ] {
+                let plan:String = conn.query_row(&format!("EXPLAIN QUERY PLAN {query}"),[],|row| row.get(3))?;
+                assert!(plan.contains(index),"{plan}");
+            }
+            Ok(())
+        }).unwrap();
     }
 
     #[test]

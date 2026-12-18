@@ -1,3 +1,5 @@
+import { invalidateDownloadCompletion } from "../../../shared/query/invalidation";
+import { queryClient } from "../../../shared/lib/queryClient";
 import { api } from "../../../shared/api";
 import type { AppStore, AppStoreApi } from "../../../app/model/types";
 
@@ -22,6 +24,7 @@ export function createSettingsActions({
       const run = settingsSaveChain.then(async (): Promise<boolean> => {
         try {
           const saved = await api.saveSettings(next);
+          if (saved.downloadDir !== previous.downloadDir) void invalidateDownloadCompletion(queryClient);
           // Ignore stale responses when another setting changed while this
           // request was in flight.
           if (get().settings === next) {

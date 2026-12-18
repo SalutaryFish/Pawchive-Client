@@ -1,3 +1,4 @@
+import { useLibraryArtwork } from "./events/useLibraryArtwork";
 import { useRef } from "react";
 import { Sidebar } from "./shell/Sidebar";
 import { MobileTabBar } from "./shell/MobileTabBar";
@@ -31,6 +32,7 @@ export default function App() {
   useBootstrap();
   const { pageKey } = useScrollRestoration({ ready, mainRef, route });
   useDownloadEvents();
+  useLibraryArtwork();
   useMediaServerEvents();
   useMobileEdgeSwipe();
   useAndroidBack();

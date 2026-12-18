@@ -122,9 +122,13 @@ describe("player queue", () => {
     const setItem = vi.spyOn(window.localStorage, "setItem");
     usePlayerStore.getState().playItems([item("tick")], 0);
     const writes = setItem.mock.calls.length;
+    const encode = vi.spyOn(JSON, "stringify");
     for (let tick = 0; tick < 50; tick += 1) {
       usePlayerStore.getState().setPosition(tick, 100);
     }
+    const encodes = encode.mock.calls.length;
+    encode.mockRestore();
+    expect(encodes).toBe(0);
     expect(setItem.mock.calls.length).toBe(writes);
     setItem.mockRestore();
   });

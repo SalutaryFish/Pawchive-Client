@@ -4,7 +4,7 @@ use serde::Serialize;
 ///
 /// Every command returns `Result<T, AppError>` so the frontend always receives
 /// a stable `{ code, message, retryable }` object instead of an opaque string.
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum AppError {
     #[error("network request failed: {0}")]
     Network(String),

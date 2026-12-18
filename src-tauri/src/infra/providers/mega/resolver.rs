@@ -252,6 +252,7 @@ struct CachedFolder {
 pub struct MegaResolver {
     client: reqwest::Client,
     folder_api_url: String,
+    inflight: Arc<super::super::inflight::Inflight<MegaFile>>,
     cache: Arc<Mutex<HashMap<String, CachedFile>>>,
     folders: Arc<Mutex<HashMap<String, CachedFolder>>>,
     passwords: Arc<ProviderPasswords>,
@@ -275,6 +276,7 @@ impl MegaResolver {
         Self {
             client,
             folder_api_url: API_URL.to_string(),
+            inflight: Arc::default(),
             cache: Arc::new(Mutex::new(HashMap::new())),
             folders: Arc::new(Mutex::new(HashMap::new())),
             passwords,
@@ -413,27 +415,24 @@ impl MegaResolver {
     pub async fn resolve(&self, raw: &str) -> AppResult<MegaFile> {
         let decrypted = self.decrypt_link(raw).await?;
         let raw = decrypted.as_deref().unwrap_or(raw);
-        if let Some(link) = parse_file_link(raw) {
-            let key = Self::cache_key(&link);
-            if let Some(file) = self.cached(&key) {
-                return Ok(file);
-            }
-            let file = fetch_file(&self.client, &link).await?;
-            self.store(key, file.clone());
-            return Ok(file);
-        }
-        let link = parse_folder_file_link(raw)
-            .ok_or_else(|| AppError::Validation("not a MEGA file link".into()))?;
-        let key = format!(
-            "{}!{}!{}",
-            link.folder_handle, link.file_handle, link.folder_key
-        );
+        let key = if let Some(link) = parse_file_link(raw) {
+            Self::cache_key(&link)
+        } else {
+            let link = parse_folder_file_link(raw)
+                .ok_or_else(|| AppError::Validation("not a MEGA file link".into()))?;
+            format!(
+                "{}!{}!{}",
+                link.folder_handle, link.file_handle, link.folder_key
+            )
+        };
         if let Some(file) = self.cached(&key) {
             return Ok(file);
         }
-        let file = self.fetch_folder_file_uncached(&link).await?;
-        self.store(key, file.clone());
-        Ok(file)
+        let resolver = self.clone();
+        let url = raw.to_owned();
+        self.inflight
+            .run(key, async move { resolver.resolve_fresh(&url).await })
+            .await
     }
 
     /// Resolve fresh metadata after a failed stream. This bypasses the

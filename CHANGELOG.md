@@ -8,6 +8,11 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Start playlist playback while missing covers load in the background. Load
+  provider images near the viewport and cancel unused post lookups.
+- Speed up post lookups in large download libraries, check active transfers
+  separately and skip queue serialization during playback updates.
+
 - Load attachment details near the viewport, use downloaded files for metadata,
   and let the webview stream uncached images directly.
 - Stop abandoned media requests on seek, adapt read-ahead to the player buffer,

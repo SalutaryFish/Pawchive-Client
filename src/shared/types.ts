@@ -490,3 +490,12 @@ export interface AppErrorShape {
   url?: string;
   rejected?: boolean;
 }
+
+export interface LibraryArtwork {
+  playlistId: number | null;
+  ids: string[];
+  service: string;
+  creatorId: string;
+  postId: string;
+  thumbnailUrl: string;
+}

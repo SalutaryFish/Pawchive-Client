@@ -37,7 +37,7 @@ import { ExceedsLimitBadge } from "./PostVisuals";
  * so a feed can render every known post before provider metadata arrives.
  */
 // Card instances share one player, so only the latest request may start playback.
-let latestPlayRequest = 0;
+let latestPlayRequest: AbortController | undefined;
 
 export const PostCard = memo(function PostCard({
   post,
@@ -74,8 +74,9 @@ function EnrichedPostCard({
     queryKey: resolveDriveInfo
       ? queryKeys.resolvedPostSummary(post.service, post.user, post.id)
       : queryKeys.postSummary(post.service, post.user, post.id),
-    queryFn: () =>
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
       api.getPostSummary({
+        signal,
         service: post.service,
         creatorId: post.user,
         postId: post.id,
@@ -178,11 +179,14 @@ function PostCardBody({
 
   const playPost = async () => {
     if (startingPlayback) return;
-    const request = ++latestPlayRequest;
+    latestPlayRequest?.abort();
+    const request = new AbortController();
+    latestPlayRequest = request;
     setStartingPlayback(true);
     try {
       const detail = await loadPostMedia({
         queryClient,
+        signal: request.signal,
         service: post.service,
         creatorId: post.user,
         postId: post.id,
@@ -234,6 +238,7 @@ function PostCardBody({
     } catch (error) {
       if (request === latestPlayRequest) reportError(error, "Could not play post");
     } finally {
+      if (request === latestPlayRequest) latestPlayRequest = undefined;
       setStartingPlayback(false);
     }
   };

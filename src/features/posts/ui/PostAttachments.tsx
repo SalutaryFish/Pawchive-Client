@@ -105,8 +105,8 @@ export function PostAttachments({
                 ) : (
                   <MediaThumbnail
                     kind="image"
-                    thumbnailUrl={attachment.thumbnailUrl}
-                    mediaUrl={attachment.url}
+                    thumbnailUrl={attachment.locked ? null : attachment.thumbnailUrl}
+                    mediaUrl={attachment.locked ? null : attachment.url}
                     localPath={attachment.localPath}
                     className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                   />

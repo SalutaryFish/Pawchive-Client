@@ -28,8 +28,9 @@ export function useResolvedPostSummaries(
         post.user,
         post.id,
       ),
-      queryFn: () =>
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
         api.getPostSummary({
+          signal,
           service: post.service,
           creatorId: post.user,
           postId: post.id,

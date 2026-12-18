@@ -1,3 +1,4 @@
+import { useDownloadReconciliation } from "../model/useDownloadReconciliation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -77,16 +78,11 @@ export function DownloadsPage() {
     enabled: !offline,
     queryKey: queryKeys.downloads(),
     queryFn: () => api.listDownloads(),
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      return data?.some(
-        (item) => item.status === "queued" || item.status === "downloading",
-      )
-        ? 3_000
-        : false;
-    },
+    refetchOnWindowFocus: "always",
     staleTime: 15_000,
   });
+
+  useDownloadReconciliation(offline);
 
   const clearAll = useMutation({
     mutationFn: () => api.clearAllDownloads(),

@@ -1,7 +1,5 @@
 use crate::app::state::AppState;
-use crate::features::posts::summary::{
-    mark_thumbnail_attempted, post_thumbnail, thumbnail_attempted,
-};
+use crate::features::library::artwork::{self, Missing};
 use crate::infra::downloads::locate_download;
 use crate::shared::error::{AppError, AppResult};
 use crate::shared::models::{
@@ -120,7 +118,16 @@ impl DownloadService {
         crate::infra::downloads::clear_all(&self.state).await
     }
 
-    pub(crate) async fn list(&self, offline: bool) -> AppResult<Vec<DownloadRecord>> {
+    pub(crate) async fn list(
+        &self,
+        offline: bool,
+        active_only: bool,
+        app: AppHandle,
+    ) -> AppResult<Vec<DownloadRecord>> {
+        if active_only && !offline {
+            let db = Arc::clone(&self.state.db);
+            return blocking(move || db.active_downloads()).await;
+        }
         let download_dir = self.state.download_dir();
         let db = Arc::clone(&self.state.db);
         let mut records = blocking(move || {
@@ -160,38 +167,23 @@ impl DownloadService {
             records.retain(|row| row.status == "completed");
             return Ok(records);
         }
-        let pending: Vec<DownloadRecord> = records
-            .iter()
-            .filter(|record| {
-                record.thumbnail_url.is_none()
-                    && (record.media_kind == "video" || record.media_kind == "audio")
-                    && !thumbnail_attempted(&record.id)
-            })
-            .take(8)
-            .cloned()
-            .collect();
-        for record in pending {
-            let Ok(post) = self
-                .state
-                .api
-                .post(&record.service, &record.creator_id, &record.post_id, None)
-                .await
-            else {
-                // Leave the key unmarked so a transient outage can retry.
-                continue;
-            };
-            let thumbnail = post_thumbnail(&self.state, &post);
-            mark_thumbnail_attempted(&record.id);
-            if let Some(thumbnail) = thumbnail {
-                let db = Arc::clone(&self.state.db);
-                let id = record.id.clone();
-                let stored = thumbnail.clone();
-                let _ = blocking(move || db.set_download_thumbnail(&id, &stored)).await;
-                if let Some(target) = records.iter_mut().find(|entry| entry.id == record.id) {
-                    target.thumbnail_url = Some(thumbnail);
-                }
-            }
-        }
+        artwork::schedule(
+            &self.state,
+            Some(app),
+            None,
+            records
+                .iter()
+                .filter(|row| {
+                    row.thumbnail_url.is_none()
+                        && matches!(row.media_kind.as_str(), "audio" | "video")
+                })
+                .map(|row| Missing {
+                    id: row.id.clone(),
+                    service: &row.service,
+                    creator: &row.creator_id,
+                    post: &row.post_id,
+                }),
+        );
         Ok(records)
     }
 

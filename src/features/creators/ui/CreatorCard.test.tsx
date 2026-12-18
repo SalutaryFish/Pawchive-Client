@@ -316,6 +316,7 @@ describe("content cards", () => {
 
     await waitFor(() => expect(usePlayerStore.getState().queue).toHaveLength(1));
     expect(resolve).toHaveBeenCalledWith(fast.attachments, {
+      signal: expect.any(AbortSignal),
       service: "fanbox",
       creatorId: "7",
       postId: "99",

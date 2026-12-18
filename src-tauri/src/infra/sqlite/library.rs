@@ -185,16 +185,6 @@ impl Db {
         })
     }
 
-    pub fn set_playlist_item_thumbnail(&self, id: i64, thumbnail_url: &str) -> AppResult<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE playlist_items SET thumbnail_url = ?2 WHERE id = ?1",
-                params![id, thumbnail_url],
-            )?;
-            Ok(())
-        })
-    }
-
     pub fn remove_playlist_item(&self, id: i64) -> AppResult<()> {
         self.with_conn(|conn| {
             let playlist_id: Option<i64> = conn

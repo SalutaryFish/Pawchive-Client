@@ -1,12 +1,9 @@
 use crate::app::state::AppState;
-use crate::features::posts::summary::{
-    mark_thumbnail_attempted, post_thumbnail, thumbnail_attempted,
-};
+use crate::features::library::artwork::{self, Missing};
 use crate::shared::error::{AppError, AppResult};
 use crate::shared::models::{now_ts, CreatorSummary, Playlist, PlaylistItem};
 use crate::shared::security::{validate_id, validate_service};
 use crate::shared::task::blocking;
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -61,6 +58,7 @@ impl LibraryService {
     pub(crate) async fn list_playlist_items(
         &self,
         playlist_id: i64,
+        app: Option<tauri::AppHandle>,
     ) -> AppResult<Vec<PlaylistItem>> {
         let download_dir = self.state.download_dir();
         let db = Arc::clone(&self.state.db);
@@ -83,62 +81,28 @@ impl LibraryService {
         })
         .await?;
 
-        // A playlist can contain several items from the same post. Fetch each
-        // post once, cap the work per page, and persist thumbnails on the
-        // blocking pool instead of the async worker.
-        let mut post_thumbnails: HashMap<(String, String, String), Option<String>> = HashMap::new();
-        let mut lookups = 0usize;
         for item in &mut items {
-            if item.thumbnail_url.is_some() {
-                continue;
+            if item.media_kind == "image" && item.thumbnail_url.is_none() {
+                item.thumbnail_url = Some(item.media_url.clone());
             }
-            if item.media_kind == "image" {
-                let thumbnail = item.media_url.clone();
-                item.thumbnail_url = Some(thumbnail.clone());
-                let db = Arc::clone(&self.state.db);
-                let id = item.id;
-                let _ = blocking(move || db.set_playlist_item_thumbnail(id, &thumbnail)).await;
-                continue;
-            }
-            if item.media_kind != "video" && item.media_kind != "audio" {
-                continue;
-            }
-            let key = (
-                item.service.clone(),
-                item.creator_id.clone(),
-                item.post_id.clone(),
-            );
-            if !post_thumbnails.contains_key(&key) {
-                if lookups >= 8 {
-                    continue;
-                }
-                let attempt_key = format!("playlist-item:{}", item.id);
-                if thumbnail_attempted(&attempt_key) {
-                    continue;
-                }
-                lookups += 1;
-                let Ok(post) = self
-                    .state
-                    .api
-                    .post(&item.service, &item.creator_id, &item.post_id, None)
-                    .await
-                else {
-                    // A transient failure must not suppress the thumbnail for
-                    // the rest of the process.
-                    continue;
-                };
-                let thumbnail = post_thumbnail(&self.state, &post);
-                mark_thumbnail_attempted(&attempt_key);
-                post_thumbnails.insert(key.clone(), thumbnail);
-            }
-            let Some(thumbnail) = post_thumbnails.get(&key).cloned().flatten() else {
-                continue;
-            };
-            item.thumbnail_url = Some(thumbnail.clone());
-            let db = Arc::clone(&self.state.db);
-            let id = item.id;
-            let _ = blocking(move || db.set_playlist_item_thumbnail(id, &thumbnail)).await;
         }
+        artwork::schedule(
+            &self.state,
+            app,
+            Some(playlist_id),
+            items
+                .iter()
+                .filter(|item| {
+                    item.thumbnail_url.is_none()
+                        && matches!(item.media_kind.as_str(), "audio" | "video")
+                })
+                .map(|item| Missing {
+                    id: item.id.to_string(),
+                    service: &item.service,
+                    creator: &item.creator_id,
+                    post: &item.post_id,
+                }),
+        );
         Ok(items)
     }
 

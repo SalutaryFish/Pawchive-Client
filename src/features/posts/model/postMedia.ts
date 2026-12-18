@@ -1,4 +1,4 @@
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { QueryObserver, queryOptions, type QueryClient, type FetchQueryOptions, type QueryKey } from "@tanstack/react-query";
 import { api } from "../../../shared/api";
 import { queryKeys } from "../../../shared/query/keys";
 import type { Attachment, PostDetail } from "../../../shared/types";
@@ -79,8 +79,9 @@ export function postAttachmentsQuery(
       postId,
       attachmentSignature(fastAttachments),
     ),
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api.resolvePostAttachments(fastAttachments, {
+        signal,
         service,
         creatorId,
         postId,
@@ -102,12 +103,34 @@ function cancelled(): DOMException {
   return new DOMException("The request was cancelled.", "AbortError");
 }
 
+// Imperative card and comic loads must count as observers too. Detaching
+// the last observer lets TanStack cancel the underlying Tauri request.
+function fetchPass<T, K extends QueryKey>(
+  client: QueryClient,
+  options: FetchQueryOptions<T, Error, T, K>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) return Promise.reject(cancelled());
+  const observer = new QueryObserver(client, { ...options, enabled: false });
+  const release = observer.subscribe(() => {});
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => {
+      release();
+      reject(cancelled());
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    client.fetchQuery(options).then(resolve, reject).finally(() => {
+      signal?.removeEventListener("abort", abort);
+      release();
+    });
+  });
+}
+
 /**
  * Load a post through the fast pass and, when needed, the enriched pass.
  *
- * The fast request is cancellable through the query's own signal. An external
- * signal stops the loader before it starts and between the passes; the enriched
- * command has no cancellation token of its own.
+ * Each pass uses its query signal so shared requests survive a single
+ * observer leaving. The caller signal also stops this loader between passes.
  */
 export async function loadPostMedia({
   queryClient,
@@ -118,14 +141,14 @@ export async function loadPostMedia({
 }: LoadPostMediaArgs): Promise<PostDetail> {
   if (signal?.aborted) throw cancelled();
 
-  const fast = await queryClient.fetchQuery(
-    postDetailQuery(service, creatorId, postId),
+  const fast = await fetchPass(queryClient,
+    postDetailQuery(service, creatorId, postId), signal,
   );
   if (signal?.aborted) throw cancelled();
   if (!needsEnrichment(fast.attachments)) return fast;
 
-  const resolved = await queryClient.fetchQuery(
-    postAttachmentsQuery(service, creatorId, postId, fast.attachments),
+  const resolved = await fetchPass(queryClient,
+    postAttachmentsQuery(service, creatorId, postId, fast.attachments), signal,
   );
   if (signal?.aborted) throw cancelled();
   return mergePostMedia(fast, resolved) ?? fast;

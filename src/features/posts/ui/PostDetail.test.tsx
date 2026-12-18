@@ -187,7 +187,7 @@ describe("post detail", () => {
     expect(screen.getByText("loading provider info…")).toBeInTheDocument();
     expect(api.resolvePostAttachments).toHaveBeenCalledWith(
       [fastAttachment],
-      { service: "fanbox", creatorId: "7", postId: "99" },
+      { service: "fanbox", creatorId: "7", postId: "99", signal: expect.any(AbortSignal) },
     );
 
     await act(async () => {

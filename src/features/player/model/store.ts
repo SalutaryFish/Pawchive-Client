@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { createJSONStorage, persist, type PersistStorage, type StateStorage } from "zustand/middleware";
 import { isPlayableMediaKind } from "./queue";
 import type { QueueItem } from "../../../shared/types";
 
@@ -51,24 +51,25 @@ const memoryStorage: StateStorage = (() => {
   };
 })();
 
-/**
- * timeupdate fires several times a second during playback and every store set
- * runs the persist middleware. The partialized value only changes when the
- * queue or current item changes, so skip identical serializations instead of
- * hitting localStorage on every tick.
- */
-function dedupingStorage(storage: StateStorage): StateStorage {
-  let last: string | null = null;
+type SavedQueue = Pick<PlayerStore, "queue" | "currentId">;
+
+// Compare immutable references before trimming or encoding the queue. Zustand
+// calls setItem even for playback clock and buffering updates.
+function queueStorage(): PersistStorage<SavedQueue> {
+  const storage = createJSONStorage<SavedQueue>(playerStorage)!;
+  let last: SavedQueue | undefined;
   return {
-    getItem: (name) => storage.getItem(name),
-    setItem: (name, value) => {
-      if (value === last) return;
-      last = value;
-      storage.setItem(name, value);
+    getItem: storage.getItem,
+    setItem(name, value) {
+      const { queue, currentId } = value.state;
+      if (last?.queue === queue && last.currentId === currentId) return;
+      const result = storage.setItem(name, value);
+      last = value.state;
+      return result;
     },
-    removeItem: (name) => {
-      last = null;
-      storage.removeItem(name);
+    removeItem(name) {
+      last = undefined;
+      return storage.removeItem(name);
     },
   };
 }
@@ -136,6 +137,18 @@ export function trimPlayedQueue(
 ): QueueItem[] {
   const index = queue.findIndex((item) => item.id === currentId);
   return index > 0 ? queue.slice(index) : queue;
+}
+
+function savedQueueSelector() {
+  let previous: QueueItem[] | undefined;
+  let saved: SavedQueue | undefined;
+  return ({ queue, currentId }: PlayerStore) => {
+    if (!saved || queue !== previous || currentId !== saved.currentId) {
+      previous = queue;
+      saved = { queue: trimPlayedQueue(queue, currentId), currentId };
+    }
+    return saved;
+  };
 }
 
 export const usePlayerStore = create<PlayerStore>()(
@@ -386,11 +399,8 @@ export const usePlayerStore = create<PlayerStore>()(
     }),
     {
       name: "pawchive-player",
-      storage: createJSONStorage(() => dedupingStorage(playerStorage())),
-      partialize: (state) => ({
-        queue: trimPlayedQueue(state.queue, state.currentId),
-        currentId: state.currentId,
-      }),
+      storage: queueStorage(),
+      partialize: savedQueueSelector(),
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<PlayerStore>;
         const savedQueue: unknown[] = Array.isArray(saved.queue)

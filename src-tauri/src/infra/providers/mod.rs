@@ -1,4 +1,5 @@
 pub(crate) mod direct;
+mod inflight;
 pub(crate) mod mega;
 pub(crate) mod proton;
 pub(crate) mod remote;
@@ -184,6 +185,17 @@ pub(crate) async fn resolve_attachment_kind(
     if !attachment.needs_kind_resolution() {
         return Ok(());
     }
+    resolve_attachment_metadata(mega, proton, remote, attachment).await
+}
+
+/// Post detail also needs provider names and extensions for files whose
+/// media kind was already identified by a folder listing.
+pub(crate) async fn resolve_attachment_metadata(
+    mega: &mega::MegaResolver,
+    proton: &proton::ProtonResolver,
+    remote: &remote::RemoteResolver,
+    attachment: &mut crate::shared::models::Attachment,
+) -> crate::shared::error::AppResult<()> {
     let url = attachment.url.clone();
     match resolution_kind(&url) {
         ResolutionKind::Mega => {

@@ -124,6 +124,11 @@ function PostDetailContent({
   );
   const comicBusy = useRef(false);
   const comicRequest = useRef(0);
+  const comicController = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    comicRequest.current += 1;
+    comicController.current?.abort();
+  }, []);
   const comicAnchor = useRef<ComicAnchor>({ service, creatorId, postId });
   const comicScanAnchor = useRef<ComicAnchor>({ service, creatorId, postId });
   const comicPreviousScanAnchor = useRef<ComicAnchor>({
@@ -437,6 +442,7 @@ function PostDetailContent({
   );
 
   const closeViewer = () => {
+    comicController.current?.abort();
     comicRequest.current += 1;
     comicBusy.current = false;
     const anchor = { service, creatorId, postId };
@@ -483,6 +489,8 @@ function PostDetailContent({
     }
 
     const request = ++comicRequest.current;
+    const controller = new AbortController();
+    comicController.current = controller;
     comicBusy.current = true;
     setComicLoading(true);
     try {
@@ -492,6 +500,7 @@ function PostDetailContent({
         try {
           const nextDetail = await loadPostMedia({
             queryClient,
+            signal: controller.signal,
             service: candidate.service,
             creatorId: candidate.user,
             postId: candidate.id,
@@ -577,6 +586,8 @@ function PostDetailContent({
       }
       const batch = candidates.slice(-8);
       const request = ++comicRequest.current;
+      const controller = new AbortController();
+      comicController.current = controller;
       comicBusy.current = true;
       setComicPreviousLoading(true);
       try {
@@ -587,6 +598,7 @@ function PostDetailContent({
           try {
             const previousDetail = await loadPostMedia({
               queryClient,
+              signal: controller.signal,
               service: candidate.service,
               creatorId: candidate.user,
               postId: candidate.id,

@@ -25,13 +25,6 @@ fn media_resolve_gate() -> Arc<tokio::sync::Semaphore> {
         .clone()
 }
 
-/// Post feeds, detail enrichment and comment/revision orchestration.
-/// Tauri commands stay thin wrappers around this service.
-enum ProviderMedia {
-    Remote(Box<crate::infra::providers::remote::RemoteMedia>),
-    Proton(Box<crate::infra::providers::proton::ProtonFile>),
-}
-
 fn marks_attachment_unavailable(error: &AppError) -> bool {
     matches!(error, AppError::NotFound | AppError::Unavailable(_))
 }
@@ -211,6 +204,15 @@ impl PostService {
         let mut summary =
             PostSummary::from_post(&self.state.cfg, &post, creator.map(|creator| creator.name));
         if resolve_drive_info && summary.media_pending {
+            if let Some(resolved) =
+                self.state
+                    .post_media_cache
+                    .get(&post.service, &post.user, &post.id)
+            {
+                summary.media_kinds = attachment_media_kinds(&resolved);
+                summary.media_pending = false;
+                return Ok(summary);
+            }
             let attachments: Vec<Attachment> = post
                 .all_files_including_direct()
                 .into_iter()
@@ -307,7 +309,7 @@ impl PostService {
         // Public Drive, MEGA and Proton folder links are expanded into their
         // individual files so they can be played, queued and downloaded like
         // direct links.
-        // Folder walks are network-bound and currently have no request token.
+        // Bound folder walks even for callers without a cancellation token.
         // Put an overall ceiling on the enrichment step so a malicious or
         // very large share cannot hold the post open indefinitely.
         let fallback = attachments.clone();
@@ -326,150 +328,62 @@ impl PostService {
         } else {
             attachments = fallback;
         }
-        // MEGA links hide their filename, size and media kind behind encrypted
-        // attributes. Proton and the other provider links have no media
-        // extension either. Resolve them now so the player queue and attachment
-        // list classify them like any other archive file. Failures stay
-        // non-fatal: the link is still visible and the player reports the error
-        // on demand.
-        for attachment in attachments.iter_mut() {
-            if attachment.locked || attachment.local_path.is_some() {
-                continue;
-            }
-            if crate::infra::providers::resolution_kind(&attachment.url)
-                == crate::infra::providers::ResolutionKind::Mega
-            {
-                match self.state.mega.resolve(&attachment.url).await {
-                    Ok(file) => {
-                        attachment.name = file.name.clone();
-                        attachment.ext = crate::shared::security::file_extension(&file.name);
-                        attachment.kind = file.kind();
-                        // Images need a real image URL for the thumbnail grid.
-                        // Videos and audio resolve to a loopback URL when the
-                        // player opens them.
-                        if attachment.kind == MediaKind::Image {
-                            let source = self
-                                .state
-                                .mega
-                                .decrypt_link(&attachment.url)
-                                .await
-                                .ok()
-                                .flatten()
-                                .unwrap_or_else(|| attachment.url.clone());
-                            let stream =
-                                if crate::infra::providers::mega::parse_folder_file_link(&source)
-                                    .is_some()
-                                {
-                                    Some(crate::infra::providers::mega::MegaStream::new_folder(
-                                        self.state.mega.clone(),
-                                        source.clone(),
-                                        file.clone(),
-                                    )?)
-                                } else {
-                                    crate::infra::providers::mega::parse_file_link(&source).map(
-                                        |link| {
-                                            crate::infra::providers::mega::MegaStream::new(
-                                                self.state.mega.client_clone(),
-                                                link,
-                                                file.clone(),
-                                            )
-                                        },
-                                    )
-                                };
-                            if let Some(stream) = stream {
-                                attachment.thumbnail_url =
-                                    Some(self.state.media_server.register_mega(stream));
-                            }
-                        }
-                    }
-                    Err(AppError::PasswordRequired { .. }) => attachment.locked = true,
-                    Err(error) if marks_attachment_unavailable(&error) => {
-                        attachment.unavailable = true;
-                    }
-                    Err(_) => {}
-                }
-            }
-        }
-
-        // Provider lookups can each take a second or two. Resolve them in
-        // parallel (with a small concurrency cap) so a post full of Dropbox
-        // links does not open one request at a time.
+        // Keep at most four tasks per post, including those waiting for the
+        // global permit. Dropping the JoinSet cancels outstanding lookups.
         let gate = media_resolve_gate();
         let mut jobs = tokio::task::JoinSet::new();
-        for (index, attachment) in attachments.iter().enumerate() {
-            let resolution = crate::infra::providers::resolution_kind(&attachment.url);
-            if attachment.locked
-                || attachment.local_path.is_some()
-                || resolution == crate::infra::providers::ResolutionKind::Mega
-            {
-                continue;
-            }
-            let is_proton = resolution == crate::infra::providers::ResolutionKind::Proton;
-            if !is_proton && resolution != crate::infra::providers::ResolutionKind::Remote {
-                continue;
-            }
-            let state = self.state.clone();
-            let url = attachment.url.clone();
-            let gate = gate.clone();
-            jobs.spawn(async move {
-                let _permit = gate.acquire_owned().await.ok();
-                let result = if is_proton {
-                    state
-                        .proton
-                        .resolve(&url)
-                        .await
-                        .map(Box::new)
-                        .map(ProviderMedia::Proton)
-                } else {
-                    state
-                        .remote
-                        .resolve(&url)
-                        .await
-                        .map(Box::new)
-                        .map(ProviderMedia::Remote)
-                };
-                (index, result)
-            });
-        }
-        while let Some(joined) = jobs.join_next().await {
-            let Ok((index, result)) = joined else {
-                continue;
-            };
-            let Some(attachment) = attachments.get_mut(index) else {
-                continue;
-            };
-            match result {
-                Ok(ProviderMedia::Remote(media)) => {
-                    attachment.name = media.name.clone();
-                    attachment.ext = crate::shared::security::file_extension(&media.name);
-                    attachment.kind = media.kind;
-                    attachment.provider = media.provider;
-                    if attachment.kind == MediaKind::Image {
-                        let source = media.source(self.state.remote.client().clone());
-                        attachment.thumbnail_url =
-                            Some(self.state.media_server.register_remote(source));
+        let mut pending = 0;
+        while pending < attachments.len() || !jobs.is_empty() {
+            while pending < attachments.len() && jobs.len() < 4 {
+                let index = pending;
+                pending += 1;
+                let attachment = &mut attachments[index];
+                let listed_image = !attachment.resolving && attachment.kind == MediaKind::Image;
+                attachment.resolving = false;
+                if attachment.locked
+                    || attachment.local_path.is_some()
+                    || crate::infra::providers::resolution_kind(&attachment.url)
+                        == crate::infra::providers::ResolutionKind::None
+                {
+                    continue;
+                }
+                // Registry URLs expire independently of post metadata. Keep
+                // only real previews and let visible rows mint fresh URLs.
+                if attachment.thumbnail_url.as_ref().is_some_and(|url| {
+                    url == &attachment.url || url.starts_with("http://127.0.0.1:")
+                }) {
+                    attachment.thumbnail_url = None;
+                }
+                // Folder listings already identify these images. Resolve the
+                // actual file only when the gallery or viewer needs it.
+                if listed_image {
+                    continue;
+                }
+                let mut resolved = attachment.clone();
+                let state = self.state.clone();
+                let gate = gate.clone();
+                jobs.spawn(async move {
+                    let _permit = gate.acquire_owned().await.ok();
+                    match crate::infra::providers::resolve_attachment_metadata(
+                        &state.mega,
+                        &state.proton,
+                        &state.remote,
+                        &mut resolved,
+                    )
+                    .await
+                    {
+                        Err(AppError::PasswordRequired { .. }) => resolved.locked = true,
+                        Err(error) if marks_attachment_unavailable(&error) => {
+                            resolved.unavailable = true
+                        }
+                        _ => {}
                     }
-                }
-                Ok(ProviderMedia::Proton(file)) => {
-                    attachment.name = file.name.clone();
-                    attachment.ext = crate::shared::security::file_extension(&file.name);
-                    attachment.kind = file.kind;
-                    attachment.provider = crate::infra::providers::MediaProvider::Proton;
-                    if attachment.kind == MediaKind::Image {
-                        let stream = crate::infra::providers::proton::ProtonStream::new(*file);
-                        attachment.thumbnail_url =
-                            Some(self.state.media_server.register_proton(stream));
-                    }
-                }
-                Err(AppError::PasswordRequired { .. }) => attachment.locked = true,
-                Err(error) if marks_attachment_unavailable(&error) => {
-                    attachment.unavailable = true;
-                }
-                Err(_) => {}
+                    (index, resolved)
+                });
             }
-        }
-        for attachment in attachments.iter_mut() {
-            attachment.resolving = false;
+            if let Some(Ok((index, resolved))) = jobs.join_next().await {
+                attachments[index] = resolved;
+            }
         }
         if let Some((service, creator_id, post_id)) = cache_key {
             // The cache holds provider metadata only. Local paths are resolved
@@ -1061,6 +975,63 @@ mod tests {
 
         assert!(attachments[1].local_path.is_none());
         assert!(attachments[1].resolving);
+    }
+
+    #[tokio::test]
+    async fn playlist_rows_precede_slow_artwork() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).respond_with(ResponseTemplate::new(200)
+            .set_body_string(r#"{"id":"98","user":"42","service":"patreon","title":"Sample","file":{"name":"cover.jpg","path":"/aa/bb/cover.jpg"},"attachments":[],"has_full":true}"#)
+            .set_delay(std::time::Duration::from_millis(600))).expect(1).mount(&server).await;
+        let state = state_with_api(&server.uri());
+        let playlist = state.db.create_playlist("Mix", "").unwrap();
+        for n in 0..2 {
+            state
+                .db
+                .add_playlist_item(
+                    playlist.id,
+                    &crate::shared::models::PlaylistItem {
+                        id: 0,
+                        playlist_id: playlist.id,
+                        service: "patreon".into(),
+                        creator_id: "42".into(),
+                        post_id: "98".into(),
+                        media_path: format!("/clip{n}.mp4"),
+                        media_url: format!("https://example.com/clip{n}.mp4"),
+                        title: "clip".into(),
+                        creator_name: "Ada".into(),
+                        thumbnail_url: None,
+                        media_kind: "video".into(),
+                        added_at: n,
+                        local_path: None,
+                    },
+                )
+                .unwrap();
+        }
+        let library = crate::features::library::service::LibraryService::new(state.clone());
+        let rows = tokio::time::timeout(
+            std::time::Duration::from_millis(350),
+            library.list_playlist_items(playlist.id, None),
+        )
+        .await
+        .expect("artwork should not delay playback")
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row.thumbnail_url.is_none()));
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while state
+                .db
+                .list_playlist_items(playlist.id)
+                .unwrap()
+                .iter()
+                .any(|item| item.thumbnail_url.is_none())
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        server.verify().await;
     }
 
     #[tokio::test]

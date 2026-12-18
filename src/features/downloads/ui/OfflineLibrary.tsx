@@ -41,6 +41,7 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
   const downloads = useQuery({
     queryKey: queryKeys.offlineLibrary(), queryFn: () => api.listDownloads(true),
     networkMode: "always",
+    refetchOnWindowFocus: "always",
   });
   const entries = useMemo(() => {
     const query = filter.trim().toLowerCase();
