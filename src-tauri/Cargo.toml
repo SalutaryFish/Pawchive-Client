@@ -7,7 +7,6 @@ edition = "2021"
 rust-version = "1.96"
 license = "MIT"
 repository = "https://github.com/tplw/Pawchive-Client"
-homepage = "https://github.com/tplw/Pawchive-Client"
 
 [lib]
 name = "pawchive_client_lib"
