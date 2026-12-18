@@ -7,7 +7,10 @@ import {
   invalidateDownloads,
 } from "../../shared/query/invalidation";
 import { useAppStore } from "../store";
-import { mergeDownloadProgress } from "../../features/downloads/model/downloadEvents";
+import {
+  createProgressBatcher,
+  mergeDownloadProgressBatch,
+} from "../../features/downloads/model/downloadEvents";
 import type { DownloadRecord } from "../../shared/types";
 
 /** Patch the cached download list from background download events. */
@@ -19,20 +22,27 @@ export function useDownloadEvents() {
     let unlistenProgress: (() => void) | undefined;
     let unlistenComplete: (() => void) | undefined;
     let unlistenError: (() => void) | undefined;
-    void listen<DownloadRecord>("download://progress", (event) => {
-      // Progress events fire several times per second per active download.
-      // Patch the cached list instead of refetching it on every tick.
-      const updated = event.payload;
-      if (!updated?.id) return;
+    // Progress events fire several times per second per active download.
+    // Patch the cached list instead of refetching it, and coalesce the
+    // events so the Downloads page recomputes at most a few times a second.
+    const progress = createProgressBatcher((updates) => {
       queryClient.setQueryData<DownloadRecord[]>(
         queryKeys.downloads(),
-        (records) => mergeDownloadProgress(records, updated),
+        (records) => mergeDownloadProgressBatch(records, updates),
       );
+    });
+    void listen<DownloadRecord>("download://progress", (event) => {
+      const updated = event.payload;
+      if (!updated?.id) return;
+      progress.push(updated);
     }).then((fn) => {
       if (disposed) fn();
       else unlistenProgress = fn;
     });
     void listen<DownloadRecord>("download://complete", () => {
+      // Apply buffered progress before the refetch so an older progress
+      // tick cannot land after the completed record.
+      progress.flush();
       // Completion is visible in the Downloads page. Avoid one toast per file
       // when a post or playlist queues dozens of downloads.
       void invalidateDownloadCompletion(queryClient);
@@ -41,6 +51,7 @@ export function useDownloadEvents() {
       else unlistenComplete = fn;
     });
     void listen<DownloadRecord>("download://error", (event) => {
+      progress.flush();
       toast(
         "error",
         "Download failed",
@@ -53,6 +64,7 @@ export function useDownloadEvents() {
     });
     return () => {
       disposed = true;
+      progress.cancel();
       unlistenProgress?.();
       unlistenComplete?.();
       unlistenError?.();

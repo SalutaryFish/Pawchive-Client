@@ -15,6 +15,13 @@ project follows [Semantic Versioning](https://semver.org/).
   viewer, in the current filter and sort order, instead of only the image
   that was opened.
 
+- Keep the Downloads page responsive during parallel downloads. Progress
+  events are applied together about four times a second instead of
+  re-sorting the whole list on every event, and list rows no longer look up
+  a local file URL for every image as they render.
+- Keep offline library search typing responsive and stop its rows from
+  re-rendering on every library update.
+
 ### Added
 
 - Swipe between images in the viewer with the image following the finger,

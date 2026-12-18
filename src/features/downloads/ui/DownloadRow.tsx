@@ -74,9 +74,16 @@ export const DownloadRow = memo(function DownloadRow({
       ? Math.min(100, (record.downloadedBytes / record.totalBytes) * 100)
       : null;
 
+  // A parent that opens images itself resolves the file when the viewer
+  // opens, so the row skips its own lookup.
+  const opensOwnViewer = !onOpenImage;
   useEffect(() => {
     let cancelled = false;
-    if (record.status === "completed" && record.mediaKind === "image") {
+    if (
+      opensOwnViewer &&
+      record.status === "completed" &&
+      record.mediaKind === "image"
+    ) {
       void api
         .localMediaUrl(record.filePath)
         .then((url) => {
@@ -89,7 +96,7 @@ export const DownloadRow = memo(function DownloadRow({
     return () => {
       cancelled = true;
     };
-  }, [record.filePath, record.mediaKind, record.status]);
+  }, [opensOwnViewer, record.filePath, record.mediaKind, record.status]);
 
   const image = useMemo<Attachment>(
     () =>

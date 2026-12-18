@@ -205,7 +205,11 @@ describe("downloads page", () => {
     ]);
     vi.mocked(api.localMediaUrl).mockImplementation(async path => "http://127.0.0.1/media" + path);
     wrapper(<DownloadsPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "View Middle photo" }));
+    const view = await screen.findByRole("button", { name: "View Middle photo" });
+    // The list viewer resolves files itself. Only the four row thumbnails
+    // look up a local URL; rows do not add a second lookup per image.
+    expect(api.localMediaUrl).toHaveBeenCalledTimes(4);
+    fireEvent.click(view);
     const viewer = await screen.findByRole("dialog", { name: "Image viewer" });
     await waitFor(() => expect(screen.getByAltText("Middle photo")).toHaveAttribute("src", "http://127.0.0.1/media/tmp/mid.jpg"));
     expect(within(viewer).getByText("2 / 3")).toBeInTheDocument();

@@ -138,6 +138,14 @@ export function DownloadsPage() {
       ),
     [allItems],
   );
+  const pausedCount = useMemo(
+    () => allItems.filter((item) => item.status === "paused").length,
+    [allItems],
+  );
+  const cancelledCount = useMemo(
+    () => allItems.filter((item) => item.status === "cancelled").length,
+    [allItems],
+  );
 
   const retryFailed = useMutation({
     mutationFn: async () => {
@@ -376,8 +384,8 @@ export function DownloadsPage() {
                     ["active", activeItems.length],
                     ["completed", completedItems.length],
                     ["failed", failedItems.length],
-                    ["paused", allItems.filter(row => row.status === "paused").length],
-                    ["cancelled", allItems.filter(row => row.status === "cancelled").length],
+                    ["paused", pausedCount],
+                    ["cancelled", cancelledCount],
                   ] as Array<[StatusFilter, number]>
                 ).map(([value, count]) => (
                   <button

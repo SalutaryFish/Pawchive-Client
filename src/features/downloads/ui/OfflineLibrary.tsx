@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAppStore } from "../../../app/store";
 import { api } from "../../../shared/api";
@@ -27,6 +27,8 @@ function savedGrouping(): Grouping {
 
 export function OfflineLibrary({ onClose }: { onClose: () => void }) {
   const [filter, setFilter] = useState("");
+  // Typing stays responsive while the library re-filters and regroups.
+  const query = useDeferredValue(filter);
   const [open, setOpen] = useState<string | null>(null);
   const [count, setCount] = useState(PAGE);
   const [grouping, setGrouping] = useState<Grouping>(savedGrouping);
@@ -44,11 +46,11 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
     refetchOnWindowFocus: "always",
   });
   const { entries, matches } = useMemo(() => {
-    const query = filter.trim().toLowerCase();
+    const search = query.trim().toLowerCase();
     const matches = (downloads.data ?? []).filter(row =>
       row.status === "completed" && !isCreatorBlocked(blocked, row.service, row.creatorId) &&
-      matchesMedia(row, mediaFilter) && (!query ||
-        [row.creatorName, row.title, row.fileName, row.service].some(value => value.toLowerCase().includes(query)))
+      matchesMedia(row, mediaFilter) && (!search ||
+        [row.creatorName, row.title, row.fileName, row.service].some(value => value.toLowerCase().includes(search)))
     ).sort(compareDownloads(sort));
 
     const groups = new Map<string, DownloadRecord[]>();
@@ -66,15 +68,19 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
       list.sort(([, a], [, b]) => a[0].creatorName.localeCompare(b[0].creatorName));
     }
     return { entries: list, matches };
-  }, [downloads.data, blocked, filter, grouping, mediaFilter, sort]);
+  }, [downloads.data, blocked, query, grouping, mediaFilter, sort]);
 
-  function openImage(record: DownloadRecord, files = matches) {
-    const images = files.filter(file => file.mediaKind === "image");
+  // Rows are memoized, so the handler stays stable and reads the current
+  // matches from a ref instead of changing identity on every render.
+  const matchesRef = useRef(matches);
+  matchesRef.current = matches;
+  const openImage = useCallback((record: DownloadRecord, files?: DownloadRecord[]) => {
+    const images = (files ?? matchesRef.current).filter(file => file.mediaKind === "image");
     setViewer({
       images: images.map(file => attachmentFromDownload(file, null, true)),
       index: images.findIndex(file => file.id === record.id),
     });
-  }
+  }, []);
 
   return <section className="mx-auto max-w-5xl space-y-4 pb-10">
     <div className="flex items-center justify-between gap-3">
@@ -125,7 +131,7 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
               {grouping === "post" && name + " · "}{first.service} · {files.length} {files.length === 1 ? "file" : "files"}
             </span>
           </summary>
-          {open === key && <OfflineGroup files={files} onOpenImage={record => openImage(record, files)} />}
+          {open === key && <OfflineGroup files={files} onOpenImage={openImage} />}
         </details>
       );
     })}
@@ -136,8 +142,12 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
   </section>;
 }
 
-function OfflineGroup({ files, onOpenImage }: { files: DownloadRecord[]; onOpenImage: (file: DownloadRecord) => void }) {
+function OfflineGroup({ files, onOpenImage }: {
+  files: DownloadRecord[];
+  onOpenImage: (file: DownloadRecord, files: DownloadRecord[]) => void;
+}) {
   const [count, setCount] = useState(PAGE);
+  const openInGroup = useCallback((record: DownloadRecord) => onOpenImage(record, files), [files, onOpenImage]);
   const first = files[0];
   const creator = useQuery({
     queryKey: queryKeys.creator(first.service, first.creatorId),
@@ -147,7 +157,7 @@ function OfflineGroup({ files, onOpenImage }: { files: DownloadRecord[]; onOpenI
   return <div className="mt-3 space-y-2">
     {creator.data && <p className="text-xs text-muted">{creator.data.name} · {creator.data.public_id ?? creator.data.id}
       {creator.data.favorited != null && " · " + creator.data.favorited + " favorites"}</p>}
-    {files.slice(0, count).map(record => <DownloadRow key={record.id} record={record} offline onOpenImage={onOpenImage} />)}
+    {files.slice(0, count).map(record => <DownloadRow key={record.id} record={record} offline onOpenImage={openInGroup} />)}
     {count < files.length && <Button size="sm" onClick={() => setCount(count + PAGE)}>Show more files</Button>}
   </div>;
 }
