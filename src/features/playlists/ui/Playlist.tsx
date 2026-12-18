@@ -40,7 +40,6 @@ import {
   ConfirmDialog,
   EmptyState,
   IconButton,
-  SectionHeader,
   Spinner,
 } from "../../../shared/ui";
 import type {
@@ -449,15 +448,11 @@ export function PlaylistPage({ playlistId }: { playlistId: number }) {
       </section>
 
       <section className="mt-6">
-        <SectionHeader
-          eyebrow="Items"
-          title="Playlist items"
-          description={
-            editing
-              ? "Change the name above, use the arrows to reorder items and the remove button to take media out of the playlist."
-              : "Tap an item to play audio or video, or open an image full-screen."
-          }
-        />
+        {editing && (
+          <p className="mb-4 text-sm text-muted">
+            Change the name above, use the arrows to reorder items and the remove button to take media out of the playlist.
+          </p>
+        )}
         {items.isLoading ? (
           <div className="flex justify-center py-10">
             <Spinner />
