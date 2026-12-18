@@ -22,7 +22,8 @@ project follows [Semantic Versioning](https://semver.org/).
 - Scroll smoothly through downloaded photos. Downloaded images now show a
   small copy made in a background worker at the size they are displayed,
   instead of decoding the full file for every thumbnail. Webviews without
-  OffscreenCanvas keep the previous behavior.
+  OffscreenCanvas (iOS before 16.4) keep the previous behavior, and the app
+  stops making small copies if the first few attempts all fail.
 - Keep offline library search typing responsive and stop its rows from
   re-rendering on every library update.
 

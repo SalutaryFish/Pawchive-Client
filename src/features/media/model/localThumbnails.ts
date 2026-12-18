@@ -48,18 +48,27 @@ export function createThumbnailStore({
   render,
   limit = 800,
   concurrency = 2,
+  failureLimit = 4,
   createUrl = (blob: Blob) => URL.createObjectURL(blob),
   revokeUrl = (url: string) => URL.revokeObjectURL(url),
 }: {
   render: ThumbnailRenderer;
   limit?: number;
   concurrency?: number;
+  /**
+   * Failures before any success after which thumbnails stop being made.
+   * A webview that cannot run the worker or reach the loopback server then
+   * shows originals at once instead of failing for every image.
+   */
+  failureLimit?: number;
   createUrl?: (blob: Blob) => string;
   revokeUrl?: (url: string) => void;
 }) {
   const entries = new Map<string, Promise<LocalThumbnail | null>>();
   const queue: Array<() => void> = [];
   let running = 0;
+  let succeeded = false;
+  let failures = 0;
 
   const pump = () => {
     while (running < concurrency && queue.length > 0) {
@@ -109,18 +118,23 @@ export function createThumbnailStore({
         return existing;
       }
       const pending = schedule(() => render(source, size, thumbnailType(path)))
-        .then(({ blob, width, height }) => ({
-          url: blob ? createUrl(blob) : null,
-          width,
-          height,
-        }))
-        .catch(() => null);
+        .then(({ blob, width, height }) => {
+          succeeded = true;
+          return { url: blob ? createUrl(blob) : null, width, height };
+        })
+        .catch(() => {
+          failures += 1;
+          return null;
+        });
       entries.set(key, pending);
       evict();
       return pending;
     },
     get size() {
       return entries.size;
+    },
+    get disabled() {
+      return !succeeded && failures >= failureLimit;
     },
   };
 }
@@ -133,6 +147,7 @@ let supported: boolean | null = null;
  * thumbnails on the main thread cost more scrolling time than it saved.
  */
 export function canDownscaleImages(): boolean {
+  if (store.disabled) return false;
   if (supported !== null) return supported;
   supported =
     typeof Worker !== "undefined" &&
@@ -214,5 +229,6 @@ export function localThumbnail(
   source: string,
   devicePixels: number,
 ): Promise<LocalThumbnail | null> {
+  if (store.disabled) return Promise.resolve(null);
   return store.get(path, source, devicePixels);
 }

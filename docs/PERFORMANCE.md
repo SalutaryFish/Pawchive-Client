@@ -88,7 +88,10 @@ kept every full-size decode and rescaled it on each repaint. A worker now
 decodes each file once near the viewport and draws it at its displayed size.
 Making the thumbnails doubles Chromium main-thread time during the first pass
 (1.4 s to 2.8 s) while frames stay near 60 fps. Webviews without
-`OffscreenCanvas`, such as older iOS, keep the full file.
+`OffscreenCanvas` (iOS before 16.4) keep the full file. If the first four
+thumbnails all fail, for example because the worker cannot reach the loopback
+server, thumbnails stay off for the session. The worker path has not been
+checked on an iOS device yet.
 
 Coalescing download progress events cut Chromium main-thread time from 1.9 s
 to 1.2 s over four seconds of four parallel transfers. The image viewer's

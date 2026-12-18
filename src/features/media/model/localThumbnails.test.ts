@@ -81,4 +81,35 @@ describe("local image thumbnails", () => {
     });
     await expect(failing.get("/bad.jpg", "bad", 112)).resolves.toBeNull();
   });
+
+  it("turns itself off when the first thumbnails all fail", async () => {
+    const store = createThumbnailStore({
+      render: async () => {
+        throw new Error("blocked");
+      },
+      failureLimit: 3,
+    });
+    expect(store.disabled).toBe(false);
+    await store.get("/a.jpg", "a", 112);
+    await store.get("/b.jpg", "b", 112);
+    expect(store.disabled).toBe(false);
+    await store.get("/c.jpg", "c", 112);
+    expect(store.disabled).toBe(true);
+
+    let fail = false;
+    const recovering = createThumbnailStore({
+      render: async () => {
+        if (fail) throw new Error("missing file");
+        return { blob: new Blob(["x"]), width: 4000, height: 3000 };
+      },
+      failureLimit: 2,
+      createUrl: () => "blob:ok",
+    });
+    await recovering.get("/ok.jpg", "ok", 112);
+    fail = true;
+    await recovering.get("/gone1.jpg", "gone1", 112);
+    await recovering.get("/gone2.jpg", "gone2", 112);
+    // Once thumbnails have worked, single missing files do not turn them off.
+    expect(recovering.disabled).toBe(false);
+  });
 });
