@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Fixed
+
+- Ignore duplicate errors while refreshing cloud playback, restart playback
+  with a fresh source on Retry and reuse overlapping video index reads on iOS.
+
 ### Changed
 
 - Start playlist playback while missing covers load in the background. Load

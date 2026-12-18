@@ -109,7 +109,15 @@ The player follows the ordered policy in
 7. Otherwise the player reports the failure and offers Retry.
 
 The player tries each fallback at most once per item and preserves the
-playback position across the switch.
+playback position across the switch. While a provider refresh is pending,
+duplicate errors from the failed URL are ignored. An explicit Retry skips
+the viewed-media cache, requests fresh provider metadata for cloud streams
+and starts playback once the replacement source is ready.
+
+Apple players can request several overlapping ranges near the end of a
+movie to read its index. The loopback server shares the last 256 KiB of
+a remote stream for up to 15 seconds. It keeps one such window in memory
+and falls back to the requested range if the larger read fails.
 
 ## Consequences
 

@@ -2,8 +2,8 @@ use super::*;
 use std::sync::Weak;
 use tokio::sync::OnceCell;
 
-// A two-byte header probe can cost an entire encrypted block. Share that
-// work with playback, but keep only one block per server and never persist it.
+// Each slot shares one fixed startup block per source (a Proton first
+// block or a remote index window). Offsets are relative to that block.
 pub(super) type Slot<R> = Arc<Mutex<Option<Entry<R>>>>;
 
 pub(super) struct Entry<R> {
@@ -47,7 +47,7 @@ pub(super) async fn read<R: Send + Sync + 'static>(
         let bytes = fetch.await?;
         if bytes.len() as u64 != length {
             return Err(AppError::InvalidResponse(
-                "short Proton startup block".into(),
+                "short media startup block".into(),
             ));
         }
         let slot = Arc::downgrade(slot);

@@ -86,6 +86,7 @@ export function useMediaSource({
   const toast = useAppStore((state) => state.toast);
   const settings = useAppStore((state) => state.settings);
   const cacheStream = useRef<string | null>(null);
+  const recoveringSource = useRef<string | null>(null);
   const fallbacksRef = useRef<FallbackLog>(emptyFallbackLog());
   const previousItemRef = useRef<string | null>(null);
   const [codecFailure, setCodecFailure] = useState<{ id: string; url: string } | null>(null);
@@ -101,6 +102,7 @@ export function useMediaSource({
   }, [item?.id]);
 
   useEffect(() => {
+    recoveringSource.current = null;
     cacheStream.current = null;
     setCodecFailure(null);
     if (!item) {
@@ -129,6 +131,7 @@ export function useMediaSource({
     loadedItemRef.current = null;
     videoRef.current?.pause();
 
+    const retrying = forceNative.current === item.id;
     const loadSource = (url: string) => {
       const video = videoRef.current;
       // Avoid loading the whole file to probe a container WebKit rejects.
@@ -143,6 +146,7 @@ export function useMediaSource({
         return;
       }
       setSource(url);
+      if (retrying) setPlaying(true);
     };
 
     const loadRemote = () => {
@@ -158,7 +162,7 @@ export function useMediaSource({
       if (needsMediaResolution(item.url)) {
         void withProviderPassword(
           item.url,
-          () => api.resolveMedia(item.url, false, requestController.signal, cacheMedia && !isHlsUrl(item.url)),
+          () => api.resolveMedia(item.url, retrying, requestController.signal, !retrying && cacheMedia && !isHlsUrl(item.url)),
           requestController.signal,
         )
           .then((media) => {
@@ -200,8 +204,8 @@ export function useMediaSource({
         .catch(() => {
           if (!cancelled) loadRemote();
         });
-    } else if (isMegaFileUrl(item.url) || providerForUrl(item.url) === "proton") {
-      // Encrypted sources never have an entry in the plaintext media cache.
+    } else if (retrying || isMegaFileUrl(item.url) || providerForUrl(item.url) === "proton") {
+      // Retry bypasses a potentially broken cache entry. Encrypted sources never use it.
       loadRemote();
     } else if (
       cacheMedia &&
@@ -313,7 +317,7 @@ export function useMediaSource({
   ]);
 
   const onError = useCallback(() => {
-    if (!matchesSource(videoRef.current, source)) return;
+    if (!matchesSource(videoRef.current, source) || recoveringSource.current === source) return;
     const code = videoRef.current?.error?.code;
     const action = decideSourceRecovery({
       code,
@@ -429,6 +433,9 @@ export function useMediaSource({
     // or token expired. Re-resolve once, bypassing the provider metadata
     // cache, before treating the error as a codec problem.
     if (action.type === "provider") {
+      // WebKit may report another error for the old URL while the replacement
+      // is resolving. Only the replacement can consume the next fallback.
+      recoveringSource.current = source;
       fallbacksRef.current.provider = item.id;
       rememberPosition();
       loadedItemRef.current = null;

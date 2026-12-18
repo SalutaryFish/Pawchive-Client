@@ -1,7 +1,7 @@
 mod mime;
-mod proton_startup;
 mod range;
 mod sequential;
+mod startup_block;
 use crate::infra::playback_cache::PlaybackCache;
 use sequential::Sequential;
 
@@ -127,7 +127,8 @@ pub struct LocalMediaServer {
     /// Handle of the current accept task so a restart can stop the old one.
     accept_task: Arc<Mutex<Option<tauri::async_runtime::JoinHandle<()>>>>,
     sequential: sequential::Slot,
-    proton_startup: proton_startup::Slot<proton_drive_rs::RevisionReader>,
+    remote_tail: startup_block::Slot<RemoteSource>,
+    proton_startup: startup_block::Slot<proton_drive_rs::RevisionReader>,
     /// Shared with downloads and background fetches so active playback wins.
     priority: Arc<PlaybackPriority>,
 }
@@ -140,6 +141,7 @@ impl LocalMediaServer {
             cache_over_budget: Arc::default(),
             accept_task: Arc::new(Mutex::new(None)),
             sequential: Arc::default(),
+            remote_tail: Arc::default(),
             proton_startup: Arc::default(),
             priority: Arc::new(PlaybackPriority::new()),
         };
@@ -393,6 +395,7 @@ impl LocalMediaServer {
             cache_over_budget: Arc::default(),
             accept_task: Arc::new(Mutex::new(None)),
             sequential: Arc::default(),
+            remote_tail: Arc::default(),
             proton_startup: Arc::default(),
             priority: Arc::new(PlaybackPriority::new()),
         }
@@ -991,7 +994,7 @@ async fn serve_proton(
             let revision = reader.clone();
             let handle = tokio::spawn(async move {
                 let began = Instant::now();
-                proton_startup::read(
+                startup_block::read(
                     &startup,
                     &revision,
                     group_start,
@@ -1313,6 +1316,35 @@ async fn serve_remote(
         return cursor
             .serve(&mut socket, &server, cache.as_ref(), start, end)
             .await;
+    }
+    // AVFoundation probes overlapping portions of the final movie index.
+    // Share one bounded window per server, keyed by this exact source. A
+    // provider that cannot serve the window still gets the exact request.
+    const TAIL: u64 = 256 * 1024;
+    if length > TAIL && start >= length - TAIL && is_media_stream(&source.content_type) {
+        let base = length - TAIL;
+        let fetch = async {
+            read_remote_range(source.clone(), base, length - 1)
+                .await
+                .map(|(bytes, _)| bytes)
+                .map_err(|_| AppError::Network("could not read media tail".into()))
+        };
+        if let Ok(bytes) = startup_block::read(&server.remote_tail, &source, 0, TAIL, fetch).await {
+            write_media_headers(
+                &mut socket,
+                prepared.status,
+                &source.content_type,
+                body_length,
+                etag,
+                prepared.range,
+            )
+            .await?;
+            let slice = &bytes[(start - base) as usize..=(end - base) as usize];
+            if let Some(writer) = &cache {
+                writer.record(&server, start, slice).await;
+            }
+            return socket.write_all(slice).await;
+        }
     }
     let recording = cache.as_ref().map(|writer| (writer, &server));
     let tuning = StreamingTuning::current();
@@ -1867,6 +1899,60 @@ mod tests {
             .unwrap();
         assert_eq!(ranged.status(), reqwest::StatusCode::PARTIAL_CONTENT);
         assert_eq!(ranged.bytes().await.unwrap().as_ref(), b"0123");
+    }
+
+    #[tokio::test]
+    async fn overlapping_apple_tail_probes_share_one_provider_read() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let origin = MockServer::start().await;
+        let size = 404804720_u64;
+        let first = size - 256 * 1024;
+        let data: Vec<u8> = (first..size).map(|n| (n % 251) as u8).collect();
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(206)
+                    .insert_header(
+                        "Content-Range",
+                        format!("bytes {first}-{}/{size}", size - 1),
+                    )
+                    .set_body_bytes(data.clone()),
+            )
+            .mount(&origin)
+            .await;
+        let server = LocalMediaServer::start().unwrap();
+        let client = reqwest::Client::new();
+        let url = server.register_remote(RemoteSource {
+            client: client.clone(),
+            url: origin.uri(),
+            headers: vec![],
+            size,
+            content_type: "video/quicktime".into(),
+            etag: "test".into(),
+        });
+        for (start, end) in [
+            (404684800, size - 1),
+            (404750336, size - 1),
+            (404793348, size - 1),
+            (404744182, 404750335),
+        ] {
+            let response = client
+                .get(&url)
+                .header("Range", format!("bytes={start}-{end}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 206);
+            assert_eq!(
+                response.headers()["Content-Range"],
+                format!("bytes {start}-{end}/{size}")
+            );
+            assert_eq!(
+                &response.bytes().await.unwrap()[..],
+                &data[(start - first) as usize..=(end - first) as usize]
+            );
+        }
+        assert_eq!(origin.received_requests().await.unwrap().len(), 1);
     }
 
     #[tokio::test]

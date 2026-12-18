@@ -613,13 +613,38 @@ describe("player", () => {
     await waitFor(() => expect(video.src).toBe(first));
     Object.defineProperty(video, "error", { configurable: true, value: { code } });
     fireEvent.error(video);
+    // A second event for the outgoing source must not exhaust the new URL.
+    fireEvent.error(video);
     await waitFor(() => expect(api.resolveMedia).toHaveBeenLastCalledWith(url, true));
     await waitFor(() => expect(video.src).toBe(second));
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
     fireEvent.error(video);
     await screen.findByRole("button", { name: "Retry" });
     expect(screen.queryByRole("button", { name: "Open in VLC" })).toBeNull();
     expect(api.resolveMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a failed Drive MOV with fresh metadata and starts playback", async () => {
+    device.mobile = device.ios = true;
+    const url = "https://drive.google.com/file/d/example/view";
+    const mov = { ...providerItem, url, filePath: url, fileName: "clip.mov" };
+    const media = { name: mov.fileName, size: 100, kind: "video" as const, provider: "googleDrive" as const };
+    const loopback = "http://127.0.0.1:1/media/";
+    const resolve = vi.mocked(api.resolveMedia).mockReset();
+    for (const id of ["old", "refresh", "retry"]) resolve.mockResolvedValueOnce({ ...media, url: loopback + id });
+    usePlayerStore.setState({ queue: [mov], currentId: mov.id, expanded: true, playing: true });
+    render(<Player />);
+    const video = document.querySelector("video")!;
+    Object.defineProperty(video, "error", { configurable: true, value: { code: 4 } });
+    for (const id of ["old", "refresh"]) {
+      await waitFor(() => expect(video.src).toBe(loopback + id));
+      fireEvent.error(video);
+    }
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(video.src).toBe(loopback + "retry"));
+    expect(usePlayerStore.getState().playing).toBe(true);
+    expect(resolve.mock.calls[2][1]).toBe(true);
   });
 
   it("re-resolves a provider source once before reporting a codec error", async () => {
