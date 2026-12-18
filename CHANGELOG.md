@@ -13,6 +13,9 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Browse all matching images in sort order without leaving the offline
+  image viewer when No grouping is selected.
+
 - Start playlist playback while missing covers load in the background. Load
   provider images near the viewport and cancel unused post lookups.
 - Speed up post lookups in large download libraries, check active transfers

@@ -248,6 +248,8 @@ Changing any shape requires an explicit migration.
 - `list_downloads(offline: true)` returns completed records without remote
   thumbnail lookups. The offline view groups creator and post identifiers,
   looks up creator details in SQLite and uses local images and video frames.
+  The offline viewer navigates within the selected group. With no grouping
+  it follows all filtered images in sort order, including rows beyond Show more.
 - The download gate defaults to one slot. `download_concurrency` reads or
   sets the device-local SQLite key `parallel_downloads` from 1 to 4. Lowering
   it lets existing transfers finish. Priority moves a waiting item to the front.

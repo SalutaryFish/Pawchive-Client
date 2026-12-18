@@ -22,6 +22,7 @@ vi.mock("../../../shared/api", () => ({
     listDownloads: vi.fn(),
     getCreator: vi.fn(),
     localMediaUrl: vi.fn(),
+    setActiveMedia: vi.fn().mockResolvedValue(undefined),
     openDownloadsFolder: vi.fn(),
     clearCompletedDownloads: vi.fn(),
     clearAllDownloads: vi.fn(),
@@ -163,6 +164,32 @@ describe("downloads page", () => {
       select = await open();
       expect(select).toHaveValue(value);
     }
+  });
+
+  it("browses ungrouped offline images across posts in filtered sort order", async () => {
+    const photo = (id: string, title: string, createdAt: number) => record({
+      id, title, createdAt, creatorId: id, postId: id, mediaKind: "image",
+      fileName: id + ".jpg", filePath: "/tmp/" + id + ".jpg", status: "completed",
+    });
+    vi.mocked(api.listDownloads).mockResolvedValue([
+      photo("c", "Trip three", 5), photo("b", "Trip two", 2),
+      record({ id: "video", title: "Trip video", status: "completed", createdAt: 3 }),
+      photo("hidden", "Other", 4), photo("a", "Trip one", 1),
+    ]);
+    vi.mocked(api.localMediaUrl).mockImplementation(async path => "http://127.0.0.1/media" + path);
+    localStorage.setItem("pawchive-offline-grouping", "none");
+    wrapper(<DownloadsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Offline library" }));
+    fireEvent.change(screen.getByLabelText("Search offline library"), { target: { value: "Trip" } });
+    fireEvent.change(screen.getByLabelText("Sort downloads"), { target: { value: "oldest" } });
+    fireEvent.click((await screen.findAllByRole("button", { name: "View image" }))[1]);
+    await waitFor(() => expect(screen.getByAltText("Trip two")).toHaveAttribute("src", "http://127.0.0.1/media/tmp/b.jpg"));
+    fireEvent.click(screen.getByRole("button", { name: "Next image" }));
+    await waitFor(() => expect(screen.getByAltText("Trip three")).toHaveAttribute("src", "http://127.0.0.1/media/tmp/c.jpg"));
+    fireEvent.error(screen.getByAltText("Trip three"));
+    expect(screen.getByText("This image could not be loaded")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Previous image" }));
+    await waitFor(() => expect(screen.getByAltText("Trip two")).toHaveAttribute("src", "http://127.0.0.1/media/tmp/b.jpg"));
   });
 
   it("groups offline files by service and creator, or filters and sorts a flat list", async () => {

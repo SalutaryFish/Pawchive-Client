@@ -23,17 +23,19 @@ import {
 export function useImageViewerSource({
   image,
   cacheMedia,
+  offlineOnly = false,
 }: {
   image: Attachment | undefined;
   cacheMedia: boolean;
+  offlineOnly?: boolean;
 }) {
   const [displaySrc, setDisplaySrc] = useState<string | null>(null);
   useMediaLease(displaySrc);
   const [progress, setProgress] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const triedDirect = useRef(false);
-  const imageUrl = image?.url;
-  const thumbnailUrl = image?.thumbnailUrl;
+  const imageUrl = offlineOnly ? undefined : image?.url;
+  const thumbnailUrl = offlineOnly ? undefined : image?.thumbnailUrl;
   const localPath = image?.localPath;
 
   useEffect(() => {
@@ -58,7 +60,9 @@ export function useImageViewerSource({
           }
         })
         .catch(() => {
-          if (!cancelled) setDisplaySrc(imageUrl ?? null);
+          if (cancelled) return;
+          setDisplaySrc(imageUrl ?? null);
+          setFailed(!imageUrl);
         });
       return () => {
         cancelled = true;

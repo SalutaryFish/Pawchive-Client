@@ -35,6 +35,7 @@ export function ImageViewer({
   index,
   onIndexChange,
   onClose,
+  offlineOnly = false,
   comicMode = false,
   onToggleComicMode,
   onNextPost,
@@ -48,6 +49,7 @@ export function ImageViewer({
   index: number;
   onIndexChange: (index: number) => void;
   onClose: () => void;
+  offlineOnly?: boolean;
   comicMode?: boolean;
   onToggleComicMode?: () => void;
   onNextPost?: () => void;
@@ -71,7 +73,7 @@ export function ImageViewer({
   const image = images[index];
   const autoHideControls = isLandscape && (isMobile || fullscreen);
   const { displaySrc, progress, failed, handleImageError } =
-    useImageViewerSource({ image, cacheMedia });
+    useImageViewerSource({ image, cacheMedia, offlineOnly });
 
   useEffect(() => {
     setImageLoaded(false);
@@ -201,7 +203,7 @@ export function ImageViewer({
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, [image?.url]);
+  }, [image?.url, image?.localPath]);
 
   useEffect(() => {
     if (zoom <= 1) setPan({ x: 0, y: 0 });

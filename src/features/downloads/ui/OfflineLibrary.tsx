@@ -7,7 +7,7 @@ import { queryKeys } from "../../../shared/query/keys";
 import { Button } from "../../../shared/ui";
 import { ImageViewer } from "../../media/ui/ImageViewer";
 import { attachmentFromDownload } from "../../media/model/attachments";
-import type { DownloadRecord } from "../../../shared/types";
+import type { Attachment, DownloadRecord } from "../../../shared/types";
 import { DownloadRow } from "./DownloadRow";
 import { compareDownloads, matchesMedia, type DownloadSort, type MediaFilter } from "../model/downloadFilters";
 import { DownloadFilters } from "./DownloadFilters";
@@ -32,7 +32,7 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
   const [grouping, setGrouping] = useState<Grouping>(savedGrouping);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [sort, setSort] = useState<DownloadSort>("newest");
-  const [viewer, setViewer] = useState<{ files: DownloadRecord[]; index: number } | null>(null);
+  const [viewer, setViewer] = useState<{ images: Attachment[]; index: number } | null>(null);
   function resetList() {
     setOpen(null);
     setCount(PAGE);
@@ -43,7 +43,7 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
     networkMode: "always",
     refetchOnWindowFocus: "always",
   });
-  const entries = useMemo(() => {
+  const { entries, matches } = useMemo(() => {
     const query = filter.trim().toLowerCase();
     const matches = (downloads.data ?? []).filter(row =>
       row.status === "completed" && !isCreatorBlocked(blocked, row.service, row.creatorId) &&
@@ -65,8 +65,16 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
     if (sort === "name" && grouping === "creator") {
       list.sort(([, a], [, b]) => a[0].creatorName.localeCompare(b[0].creatorName));
     }
-    return list;
+    return { entries: list, matches };
   }, [downloads.data, blocked, filter, grouping, mediaFilter, sort]);
+
+  function openImage(record: DownloadRecord, files = matches) {
+    const images = files.filter(file => file.mediaKind === "image");
+    setViewer({
+      images: images.map(file => attachmentFromDownload(file, null, true)),
+      index: images.findIndex(file => file.id === record.id),
+    });
+  }
 
   return <section className="mx-auto max-w-5xl space-y-4 pb-10">
     <div className="flex items-center justify-between gap-3">
@@ -104,11 +112,6 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
       downloads.isLoading ? "Reading downloads…" : !entries.length ? "No downloaded files match." : null}
     {entries.slice(0, count).map(([key, files]) => {
       const first = files[0];
-      const imageFiles = files.filter(file => file.mediaKind === "image");
-      const openImage = (record: DownloadRecord) => setViewer({
-        files: imageFiles,
-        index: imageFiles.findIndex(file => file.id === record.id),
-      });
       if (grouping === "none") return <DownloadRow key={key} record={first} offline onOpenImage={openImage} />;
       const name = first.creatorName || first.creatorId || "Unknown creator";
       return (
@@ -122,12 +125,12 @@ export function OfflineLibrary({ onClose }: { onClose: () => void }) {
               {grouping === "post" && name + " · "}{first.service} · {files.length} {files.length === 1 ? "file" : "files"}
             </span>
           </summary>
-          {open === key && <OfflineGroup files={files} onOpenImage={openImage} />}
+          {open === key && <OfflineGroup files={files} onOpenImage={record => openImage(record, files)} />}
         </details>
       );
     })}
     {count < entries.length && <Button onClick={() => setCount(count + PAGE)}>Show more</Button>}
-    {viewer && <ImageViewer images={viewer.files.map(file => attachmentFromDownload(file, null, true))}
+    {viewer && <ImageViewer offlineOnly images={viewer.images}
       index={viewer.index} onIndexChange={index => setViewer(current => current ? { ...current, index } : null)}
       onClose={() => setViewer(null)} />}
   </section>;
