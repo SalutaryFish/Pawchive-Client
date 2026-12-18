@@ -66,6 +66,40 @@ to 110.2 ms during the experiment. The final version applies it on mobile
 only after 120 items. Both sizes retained 1,200 card elements. Scrolling on
 long mobile lists remains an area for improvement.
 
+## Downloads list and image viewer
+
+On December 18, 2026 three production frontend builds ran in headless
+Chromium and WebKit from Playwright 1.64 on Linux. They used synthetic IPC
+responses and served local files over HTTP with `Access-Control-Allow-Origin:
+*`, like the loopback server. The Downloads page held 600 completed downloads,
+480 of them 3000 × 2000 JPEG photos. Each run revealed every chunk, then
+scrolled top to bottom in 240 animation frames. A second pass started after
+15 seconds, once thumbnails had settled. Each cell is one run.
+
+| Engine, 1280 × 800 | Median frame (ms) | 95th percentile (ms) | Worst (ms) | Second pass, median / p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| WebKit, full-size thumbnails | 27 | 57 | 105 | 45 / 75 |
+| WebKit, small thumbnails | 16 | 30 | 37 | 16 / 24 |
+| Chromium, full-size thumbnails | 16.7 | 18.0 | 37.7 | 16.7 / 33.4 |
+| Chromium, small thumbnails | 16.7 | 22.6 | 30.6 | 16.6 / 20.3 |
+
+Downloaded images used to show the full file as a 56 px thumbnail. WebKit
+kept every full-size decode and rescaled it on each repaint. A worker now
+decodes each file once near the viewport and draws it at its displayed size.
+Making the thumbnails doubles Chromium main-thread time during the first pass
+(1.4 s to 2.8 s) while frames stay near 60 fps. Webviews without
+`OffscreenCanvas`, such as older iOS, keep the full file.
+
+Coalescing download progress events cut Chromium main-thread time from 1.9 s
+to 1.2 s over four seconds of four parallel transfers. The image viewer's
+main-thread time during a zoom gesture fell from 324 ms to about 110 ms.
+Headless runs use software compositing, so they do not show the GPU cost of
+the removed blur effects.
+
+Playwright request interception (`page.route`) breaks `fetch` from workers in
+WebKit. Serve test files over HTTP without interception when measuring
+thumbnails, or every thumbnail falls back to the full file.
+
 ## How to measure
 
 ### Frontend

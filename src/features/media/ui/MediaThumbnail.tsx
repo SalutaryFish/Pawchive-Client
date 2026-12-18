@@ -1,6 +1,7 @@
 import { useInView } from "../../../shared/lib/useInView";
 import { needsMediaResolution } from "../model/providers";
 import { rememberDimensions, scheduleMetadata } from "../model/metadata";
+import { canDownscaleImages, localThumbnail } from "../model/localThumbnails";
 import {
   Download,
   FileText,
@@ -86,6 +87,10 @@ export const MediaThumbnail = memo(function MediaThumbnail({
   const [videoFrame, setVideoFrame] = useState<string | null>(null);
   const [videoFrameFailed, setVideoFrameFailed] = useState(false);
   const [videoInView, setVideoInView] = useState(false);
+  const [downscaled, setDownscaled] = useState<{
+    source: string;
+    url: string | null;
+  } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const generation = useRef<symbol | null>(null);
@@ -149,6 +154,17 @@ export const MediaThumbnail = memo(function MediaThumbnail({
   ];
   const imageKey = imageSources.join("\n");
   const imageSrc = imageSources[imageIndex] ?? null;
+  // A downloaded image is shown through a small copy drawn at its display
+  // size. Until that copy exists the element stays empty instead of decoding
+  // the full file; a failed copy falls back to the original.
+  const downscaleLocal = Boolean(
+    localPath && imageSrc && imageSrc === localUrl && canDownscaleImages(),
+  );
+  const displaySrc = !downscaleLocal
+    ? imageSrc
+    : downscaled?.source === imageSrc
+      ? (downscaled.url ?? imageSrc)
+      : null;
   const videoSrc =
     kind === "video"
       ? localPath
@@ -169,8 +185,48 @@ export const MediaThumbnail = memo(function MediaThumbnail({
   useEffect(() => {
     // A cached image can finish before React attaches onLoad. Without this
     // check it stays at opacity 0 and the card looks empty.
-    if (imageRef.current?.complete) setImageLoaded(true);
-  }, [imageKey]);
+    // An element still waiting for its small local copy has no source and
+    // also reports complete, so only check once a source is set.
+    if (displaySrc && imageRef.current?.complete) setImageLoaded(true);
+  }, [displaySrc, imageKey]);
+
+  useEffect(() => {
+    if (!downscaleLocal || !imageSrc || !localPath) return;
+    const node = imageRef.current;
+    if (!node) return;
+    let cancelled = false;
+    let observer: IntersectionObserver | undefined;
+    const start = () => {
+      const rect = node.getBoundingClientRect();
+      const devicePixels =
+        Math.max(rect.width, rect.height) * (window.devicePixelRatio || 1);
+      void localThumbnail(localPath, imageSrc, devicePixels).then((result) => {
+        if (cancelled) return;
+        if (result) rememberDimensions(localPath, result.width, result.height);
+        setDownscaled({ source: imageSrc, url: result?.url ?? null });
+      });
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      start();
+    } else {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          observer?.disconnect();
+          start();
+        },
+        {
+          root: document.getElementById("main-scroll"),
+          rootMargin: "400px 0px",
+        },
+      );
+      observer.observe(node);
+    }
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+    };
+  }, [downscaleLocal, imageSrc, localPath]);
 
   useEffect(() => {
     setVideoFrame(null);
@@ -237,7 +293,7 @@ export const MediaThumbnail = memo(function MediaThumbnail({
     return (
       <img
         ref={imageRef}
-        src={imageSrc}
+        src={displaySrc ?? undefined}
         alt=""
         loading="lazy"
         decoding="async"
@@ -249,6 +305,9 @@ export const MediaThumbnail = memo(function MediaThumbnail({
         )}
         onLoad={({ currentTarget }) => {
           setImageLoaded(true);
+          // A small local copy reports its own size; the original's size was
+          // recorded when the copy was made.
+          if (displaySrc !== imageSrc) return;
           const key = imageSrc === localUrl ? localPath : imageSrc === mediaUrl ? mediaUrl : null;
           if (key) rememberDimensions(key, currentTarget.naturalWidth, currentTarget.naturalHeight);
         }}

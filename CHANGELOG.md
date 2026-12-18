@@ -19,6 +19,10 @@ project follows [Semantic Versioning](https://semver.org/).
   events are applied together about four times a second instead of
   re-sorting the whole list on every event, and list rows no longer look up
   a local file URL for every image as they render.
+- Scroll smoothly through downloaded photos. Downloaded images now show a
+  small copy made in a background worker at the size they are displayed,
+  instead of decoding the full file for every thumbnail. Webviews without
+  OffscreenCanvas keep the previous behavior.
 - Keep offline library search typing responsive and stop its rows from
   re-rendering on every library update.
 

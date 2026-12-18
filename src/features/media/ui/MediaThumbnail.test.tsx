@@ -2,6 +2,7 @@ import { api } from "../../../shared/api";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MediaThumbnail } from "./MediaThumbnail";
+import * as localThumbnails from "../model/localThumbnails";
 
 describe("media thumbnail", () => {
   afterEach(() => {
@@ -91,5 +92,34 @@ describe("media thumbnail", () => {
     await waitFor(() => expect(image).toHaveAttribute("src", "local.jpg"));
     fireEvent.error(image);
     await waitFor(() => expect(image).toHaveAttribute("src", "preview.jpg"));
+  });
+
+  it("shows a small copy of a downloaded image instead of the full file", async () => {
+    vi.spyOn(localThumbnails, "canDownscaleImages").mockReturnValue(true);
+    const thumbnail = vi.spyOn(localThumbnails, "localThumbnail")
+      .mockResolvedValue({ url: "blob:small", width: 3000, height: 2000 });
+    vi.spyOn(api, "localMediaUrl").mockResolvedValue("http://127.0.0.1/full.jpg");
+    const { container } = render(
+      <MediaThumbnail kind="image" localPath="/tmp/photo.jpg" className="h-14 w-14" />,
+    );
+    const image = () => container.querySelector("img")!;
+    await waitFor(() => expect(image()).toHaveAttribute("src", "blob:small"));
+    expect(thumbnail).toHaveBeenCalledWith(
+      "/tmp/photo.jpg",
+      "http://127.0.0.1/full.jpg",
+      expect.any(Number),
+    );
+  });
+
+  it("falls back to the full downloaded image when no small copy is made", async () => {
+    vi.spyOn(localThumbnails, "canDownscaleImages").mockReturnValue(true);
+    vi.spyOn(localThumbnails, "localThumbnail").mockResolvedValue(null);
+    vi.spyOn(api, "localMediaUrl").mockResolvedValue("http://127.0.0.1/full.jpg");
+    const { container } = render(
+      <MediaThumbnail kind="image" localPath="/tmp/photo.jpg" />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("img")).toHaveAttribute("src", "http://127.0.0.1/full.jpg"),
+    );
   });
 });
