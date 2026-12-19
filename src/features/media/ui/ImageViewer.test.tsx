@@ -288,4 +288,26 @@ describe("image viewer comic mode", () => {
     expect(onIndexChange).toHaveBeenCalledTimes(2);
     expect(onIndexChange).toHaveBeenLastCalledWith(0);
   });
+
+  it("puts the controls at the bottom within thumb reach on phones", () => {
+    const close = vi.fn();
+    render(
+      <ImageViewer
+        images={[image("one.jpg"), image("two.jpg")]}
+        index={0}
+        onIndexChange={() => undefined}
+        onClose={close}
+        subtitle="Summer sketches"
+        controlsPlacement="bottom"
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Close viewer" });
+    const bar = button.closest("[data-viewer-controls]");
+    expect(bar).toHaveAttribute("data-viewer-controls", "bottom");
+    expect(bar).toHaveClass("bottom-0");
+    expect(bar).not.toHaveClass("top-0");
+    expect(screen.getByText("Summer sketches")).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
 });

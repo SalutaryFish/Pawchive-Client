@@ -29,6 +29,9 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Keep the image viewer's name, counter, comic mode and close controls at
+  the bottom of the screen on phones, within reach of a thumb, with larger
+  touch targets.
 - Swipe between images in the viewer with the image following the finger,
   drag with the mouse, or use a two-finger horizontal trackpad swipe. Pinch
   zoom stays anchored under the fingers, and the mouse can drag a zoomed

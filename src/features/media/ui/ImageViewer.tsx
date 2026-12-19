@@ -48,6 +48,8 @@ export function ImageViewer({
   comicPreviousLoading = false,
   prefetchCount = 0,
   prefetchDirection = "next",
+  subtitle,
+  controlsPlacement = isMobile ? "bottom" : "top",
 }: {
   images: Attachment[];
   index: number;
@@ -62,6 +64,10 @@ export function ImageViewer({
   comicPreviousLoading?: boolean;
   prefetchCount?: number;
   prefetchDirection?: "next" | "previous";
+  /** Extra context under the image name, such as the post it belongs to. */
+  subtitle?: string;
+  /** Phones keep the controls at the bottom, within reach of a thumb. */
+  controlsPlacement?: "top" | "bottom";
 }) {
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -405,8 +411,16 @@ export function ImageViewer({
       </div>
 
       {controlsVisible ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/80 to-transparent px-4 pb-10 pt-[calc(env(safe-area-inset-top)+0.75rem)]">
-          <div className="min-w-0">
+        <div
+          data-viewer-controls={controlsPlacement}
+          className={cn(
+            "pointer-events-none absolute inset-x-0 flex justify-between gap-3 px-4",
+            controlsPlacement === "bottom"
+              ? "bottom-0 items-end bg-gradient-to-t from-black/85 via-black/50 to-transparent pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-12"
+              : "top-0 items-start bg-gradient-to-b from-black/80 to-transparent pb-10 pt-[calc(env(safe-area-inset-top)+0.75rem)]",
+          )}
+        >
+          <div className="min-w-0 pb-0.5">
             <div className="flex min-w-0 items-center gap-2">
               <p className="truncate text-xs font-medium text-white/90">
                 {image.name}
@@ -417,23 +431,34 @@ export function ImageViewer({
                 </span>
               ) : null}
             </div>
+            {subtitle ? (
+              <p className="mt-0.5 truncate text-[10px] text-white/55">
+                {subtitle}
+              </p>
+            ) : null}
             <p className="mt-0.5 text-[9px] uppercase tracking-[0.16em] text-white/40">
               {index + 1} / {images.length}
               {zoom > 1 ? ` · ${Math.round(zoom * 100)}%` : ""}
             </p>
           </div>
-          <div className="pointer-events-auto flex items-center gap-1">
+          <div
+            className={cn(
+              "pointer-events-auto flex shrink-0 items-center",
+              controlsPlacement === "bottom" ? "gap-2" : "gap-1",
+            )}
+          >
             {onToggleComicMode ? (
               <IconButton
                 label={comicMode ? "Comic mode on" : "Comic mode"}
                 icon={BookOpen}
-                size="sm"
+                size={controlsPlacement === "bottom" ? "md" : "sm"}
                 active={comicMode}
                 aria-pressed={comicMode}
                 iconClassName={comicMode ? "text-accent" : undefined}
                 className={cn(
                   !comicMode &&
                     "text-white/75 hover:bg-white/10 hover:text-white",
+                  controlsPlacement === "bottom" && "!h-11 !w-11 bg-white/10",
                 )}
                 onClick={onToggleComicMode}
               />
@@ -442,7 +467,7 @@ export function ImageViewer({
               <IconButton
                 label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
                 icon={fullscreen ? Minimize : Maximize}
-                size="sm"
+                size={controlsPlacement === "bottom" ? "md" : "sm"}
                 className="text-white/75 hover:bg-white/10 hover:text-white"
                 onClick={() => void toggleFullscreen()}
               />
@@ -450,8 +475,11 @@ export function ImageViewer({
             <IconButton
               label="Close viewer"
               icon={X}
-              size="sm"
-              className="text-white/75 hover:bg-white/10 hover:text-white"
+              size={controlsPlacement === "bottom" ? "md" : "sm"}
+              className={cn(
+                "text-white/75 hover:bg-white/10 hover:text-white",
+                controlsPlacement === "bottom" && "!h-11 !w-11 bg-white/10",
+              )}
               onClick={close}
             />
           </div>
