@@ -26,6 +26,7 @@ vi.mock("../../../shared/api", () => ({
   api: {
     canTranscode: vi.fn(),
     downloadConcurrency: vi.fn(async (limit?: number) => limit ?? 2),
+    autoExtractArchives: vi.fn(async (enabled?: boolean) => enabled ?? false),
     getAccountState: vi.fn(),
     getSettings: vi.fn(),
     saveSettings: vi.fn(),
@@ -82,6 +83,15 @@ describe("settings", () => {
     );
     vi.mocked(api.restoreFavoriteCreators).mockResolvedValue(1);
     vi.mocked(save).mockResolvedValue("/tmp/pawchive-settings.json");
+  });
+
+  it("turns automatic zip extraction on for this device", async () => {
+    wrapper(<SettingsPage />);
+    const toggle = await screen.findByRole("switch", { name: /Extract zip files after download/ });
+    await waitFor(() => expect(api.autoExtractArchives).toHaveBeenCalledWith());
+    fireEvent.click(toggle);
+    await waitFor(() => expect(api.autoExtractArchives).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
   });
 
   it("changes the download limit and persists the skip interval", async () => {

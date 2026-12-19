@@ -53,6 +53,7 @@ quick-xml = "0.42.0"
 uuid = { version = "1.29.3", features = ["v4"] }
 # Temporary rPGP compatibility patch. See vendor/README.md.
 proton-drive-rs = { version = "=0.11.0", path = "vendor/proton-drive-rs" }
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6"

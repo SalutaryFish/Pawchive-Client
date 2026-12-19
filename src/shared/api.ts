@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   Announcement,
+  ArchiveListing,
   AccountState,
   Attachment,
   AppSettings,
@@ -378,6 +379,11 @@ export const api = {
   listDownloads: (offline = false, activeOnly = false) =>
     call<DownloadRecord[]>("list_downloads", { offline, activeOnly }),
   openDownloadsFolder: () => call<void>("open_downloads_folder"),
+  listArchive: (id: string) => call<ArchiveListing>("list_archive", { id }),
+  extractArchive: (id: string) =>
+    call<ArchiveListing>("extract_archive", { id }),
+  autoExtractArchives: (enabled?: boolean) =>
+    call<boolean>("auto_extract_archives", { enabled }),
 
   getAccountState: () => call<AccountState>("get_account_state"),
   login: (username: string, password: string, remember: boolean) =>

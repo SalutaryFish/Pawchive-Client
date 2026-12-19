@@ -149,6 +149,18 @@ export function SettingsPage() {
     onError: error => reportError(error, "Could not change download limit"),
   });
 
+  const autoExtract = useQuery({
+    queryKey: queryKeys.autoExtractArchives(),
+    queryFn: () => api.autoExtractArchives(),
+    networkMode: "always",
+  });
+  const changeAutoExtract = useMutation({
+    networkMode: "always",
+    mutationFn: (enabled: boolean) => api.autoExtractArchives(enabled),
+    onSuccess: value => { queryClient.setQueryData(queryKeys.autoExtractArchives(), value); },
+    onError: error => reportError(error, "Could not change zip extraction"),
+  });
+
   const transcodeAvailable = useQuery({
     queryKey: queryKeys.canTranscode(),
     queryFn: () => api.canTranscode(),
@@ -838,6 +850,13 @@ export function SettingsPage() {
               onChange={checked => void saveSettings({ showOfflineLibrary: checked })}
               label="Show Offline Library button"
               description="Add a shortcut beside Choose creator on the Downloads page." />
+            <Toggle compact checked={autoExtract.data ?? false}
+              onChange={checked => {
+                if (autoExtract.data === undefined || changeAutoExtract.isPending) return;
+                changeAutoExtract.mutate(checked);
+              }}
+              label="Extract zip files after download"
+              description="Unpack downloaded zip and cbz files into a folder beside them so you can browse them right away. Uses extra storage." />
             <label className="flex items-center justify-between gap-3 py-1.5 text-xs font-medium text-ink">
               Simultaneous downloads
               <select

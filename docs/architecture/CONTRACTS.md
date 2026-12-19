@@ -3,7 +3,7 @@
 Preserve these interfaces during refactors. Coordinate changes across Rust,
 TypeScript, persisted data and tests.
 
-## Tauri commands (80)
+## Tauri commands (83)
 
 Settings/system: `get_settings`, `save_settings`, `get_config`,
 `check_for_update`, `open_external`, `set_status_bar_hidden`,
@@ -29,7 +29,8 @@ Downloads: `pause_download`, `prioritize_download`, `download_concurrency`,
 `arm_download_wake`, `start_download`, `download_post`, `download_playlist`,
 `download_creator_posts`, `cancel_download`, `delete_download`, `retry_download`,
 `clear_completed_downloads`, `clear_all_downloads`, `list_downloads`,
-`open_downloads_folder`, `request_notification_permission`.
+`open_downloads_folder`, `request_notification_permission`, `list_archive`,
+`extract_archive`, `auto_extract_archives`.
 
 Account: `login`, `get_account_state`, `logout`, `sync_account_favorites`.
 
@@ -255,6 +256,18 @@ Changing any shape requires an explicit migration.
 - The download gate defaults to one slot. `download_concurrency` reads or
   sets the device-local SQLite key `parallel_downloads` from 1 to 4. Lowering
   it lets existing transfers finish. Priority moves a waiting item to the front.
+- `list_archive(id)` and `extract_archive(id)` take a completed `.zip` or
+  `.cbz` download and return `{ extracted, folder, entries, totalBytes,
+  skipped }`. Each entry has `relativePath`, `name`, `size`, `mediaKind` and
+  a nullable extracted `path`. Extraction writes into a hidden staging folder
+  and renames it to `<archive name>` (or `<name> (zip)` when a folder of that
+  name exists) beside the archive, with a `.pawchive-archive` marker naming
+  the archive. Unsafe names, links, encrypted entries, `__MACOSX` and more
+  than 20,000 entries or 20 times the archive size (at least 512 MiB, at most
+  16 GiB) are refused or skipped. `delete_download` removes the marked folder.
+  `auto_extract_archives(enabled?)` reads or sets the device-local SQLite key
+  `auto_extract_archives`; when on, finished zip downloads extract in the
+  background.
 - `pause_download` drains the worker and sets `paused`. Use `retry_download`
   to resume. Bulk retry includes failed items only. For HTTP responses with
   a strong ETag and known length, private `download-parts` files survive a

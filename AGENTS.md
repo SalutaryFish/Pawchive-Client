@@ -156,7 +156,8 @@ Backend rules:
   compiles but fails at runtime.
 - Do not add a runtime dependency without a concrete need and maintainer
   approval. The accepted crypto and media exceptions are `proton-drive-rs`,
-  `hmac`, `pbkdf2`, `aes`, `ctr` and `rustls-platform-verifier`.
+  `hmac`, `pbkdf2`, `aes`, `ctr`, `rustls-platform-verifier` and `zip`
+  (read-only `deflate-flate2`, for downloaded archives).
 
 Frontend rules:
 

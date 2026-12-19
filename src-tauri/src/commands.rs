@@ -623,6 +623,32 @@ pub async fn download_concurrency(
 }
 
 #[tauri::command]
+pub async fn list_archive(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<crate::infra::archives::ArchiveListing> {
+    DownloadService::new(st(&state)).list_archive(&id).await
+}
+
+#[tauri::command]
+pub async fn extract_archive(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<crate::infra::archives::ArchiveListing> {
+    DownloadService::new(st(&state)).extract_archive(&id).await
+}
+
+#[tauri::command]
+pub async fn auto_extract_archives(
+    state: State<'_, AppState>,
+    enabled: Option<bool>,
+) -> AppResult<bool> {
+    DownloadService::new(st(&state))
+        .auto_extract_archives(enabled)
+        .await
+}
+
+#[tauri::command]
 pub async fn cancel_download(state: State<'_, AppState>, id: String) -> AppResult<()> {
     DownloadService::new(st(&state)).cancel(&id).await
 }

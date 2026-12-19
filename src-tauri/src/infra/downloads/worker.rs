@@ -58,6 +58,12 @@ pub(super) async fn run(
                 Ok(()) => {
                     record.status = "completed".into();
                     record.updated_at = now_ts();
+                    if crate::infra::archives::is_supported_archive(&record.file_name) {
+                        crate::infra::archives::spawn_auto_extract(
+                            Arc::clone(&state.db),
+                            std::path::PathBuf::from(&record.file_path),
+                        );
+                    }
                     let _ = app.emit("download://complete", record);
                     DownloadOutcome::Completed
                 }

@@ -417,6 +417,26 @@ export interface CreatorDownloadResult {
   folder: string;
 }
 
+/** A file inside a downloaded zip archive. */
+export interface ArchiveEntry {
+  /** Path inside the archive, with `/` separators. */
+  relativePath: string;
+  name: string;
+  size: number;
+  mediaKind: MediaKind;
+  /** Extracted file on disk, once the archive has been extracted. */
+  path: string | null;
+}
+
+export interface ArchiveListing {
+  extracted: boolean;
+  folder: string | null;
+  entries: ArchiveEntry[];
+  totalBytes: number;
+  /** Entries left out because they were unsafe, links or system files. */
+  skipped: number;
+}
+
 export interface DownloadRecord {
   id: string;
   url: string;

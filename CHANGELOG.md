@@ -29,6 +29,10 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Open downloaded zip and cbz files. Extract them into a folder beside the
+  archive and browse their images, videos and files in Pawchive, or turn on
+  Extract zip files after download in Settings. Deleting the download also
+  removes the extracted folder.
 - Keep the image viewer's name, counter, comic mode and close controls at
   the bottom of the screen on phones, within reach of a thumb, with larger
   touch targets.

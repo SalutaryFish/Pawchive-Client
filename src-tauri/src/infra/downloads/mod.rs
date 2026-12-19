@@ -286,7 +286,17 @@ pub async fn delete(state: &AppState, id: &str) -> AppResult<()> {
     if let Some(record) = blocking(move || db.get_download(&record_id)).await? {
         resume::discard(&state.app_data_dir, id).await;
         if record.status == "completed" {
-            remove_if_inside(&state.download_dir(), Path::new(&record.file_path)).await;
+            let root = state.download_dir();
+            if crate::infra::archives::is_supported_archive(&record.file_name) {
+                let archive_root = root.clone();
+                let archive = PathBuf::from(&record.file_path);
+                let _ = blocking(move || {
+                    crate::infra::archives::remove_extracted(&archive_root, &archive);
+                    Ok(())
+                })
+                .await;
+            }
+            remove_if_inside(&root, Path::new(&record.file_path)).await;
         }
         let db = Arc::clone(&state.db);
         let record_id = id.to_string();

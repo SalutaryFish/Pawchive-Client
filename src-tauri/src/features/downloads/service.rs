@@ -1,5 +1,6 @@
 use crate::app::state::AppState;
 use crate::features::library::artwork::{self, Missing};
+use crate::infra::archives::{self, ArchiveListing, AUTO_EXTRACT_KEY};
 use crate::infra::downloads::locate_download;
 use crate::shared::error::{AppError, AppResult};
 use crate::shared::models::{
@@ -7,6 +8,7 @@ use crate::shared::models::{
 };
 use crate::shared::task::blocking;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::AppHandle;
 
@@ -185,6 +187,55 @@ impl DownloadService {
                 }),
         );
         Ok(records)
+    }
+
+    /// The archive file of a completed zip download, inside the download root.
+    async fn archive_file(&self, id: &str) -> AppResult<PathBuf> {
+        let db = Arc::clone(&self.state.db);
+        let record_id = id.to_string();
+        let record = blocking(move || db.get_download(&record_id))
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if record.status != "completed" {
+            return Err(AppError::Validation(
+                "the zip file has not finished downloading".into(),
+            ));
+        }
+        if !archives::is_supported_archive(&record.file_name) {
+            return Err(AppError::Validation(
+                "only zip and cbz files can be opened".into(),
+            ));
+        }
+        let root = self.state.download_dir();
+        crate::infra::downloads::local_media_file(
+            &root.canonicalize().map_err(|error| {
+                AppError::Io(format!("could not read download folder: {error}"))
+            })?,
+            std::path::Path::new(&record.file_path),
+        )
+    }
+
+    pub(crate) async fn list_archive(&self, id: &str) -> AppResult<ArchiveListing> {
+        let file = self.archive_file(id).await?;
+        blocking(move || archives::list(&file)).await
+    }
+
+    pub(crate) async fn extract_archive(&self, id: &str) -> AppResult<ArchiveListing> {
+        let file = self.archive_file(id).await?;
+        blocking(move || archives::extract(&file)).await
+    }
+
+    /// Read or set the device-local "extract zip files after download" choice.
+    pub(crate) async fn auto_extract_archives(&self, enabled: Option<bool>) -> AppResult<bool> {
+        let db = Arc::clone(&self.state.db);
+        blocking(move || {
+            if let Some(enabled) = enabled {
+                db.set_raw_setting(AUTO_EXTRACT_KEY, if enabled { "1" } else { "0" })?;
+                return Ok(enabled);
+            }
+            Ok(db.get_raw_setting(AUTO_EXTRACT_KEY)?.as_deref() == Some("1"))
+        })
+        .await
     }
 
     pub(crate) fn open_folder(&self) -> AppResult<()> {
