@@ -72,6 +72,8 @@ describe("downloads page", () => {
 
     vi.clearAllMocks();
     window.localStorage.clear();
+    // These tests cover the transfer list; the Library has its own tests.
+    window.sessionStorage.setItem("pawchive-downloads-view", "transfers");
     useAppStore.setState({
       settings: { ...DEFAULT_SETTINGS, showOfflineLibrary: true },
       toasts: [],

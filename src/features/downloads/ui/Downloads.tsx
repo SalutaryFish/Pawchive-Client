@@ -20,6 +20,8 @@ import { cn } from "../../../shared/lib/format";
 import { compareDownloads, matchesMedia, type DownloadSort, type MediaFilter } from "../model/downloadFilters";
 import { DownloadFilters } from "./DownloadFilters";
 import { OfflineLibrary } from "./OfflineLibrary";
+import { LibraryHome } from "./Library";
+import { CreatorLibrary } from "./CreatorLibrary";
 import { DownloadRow } from "./DownloadRow";
 import { CreatorDownloadDialog } from "./CreatorDownloadDialog";
 import { DownloadSchedules } from "./DownloadSchedules";
@@ -54,7 +56,29 @@ const STATUS_LABELS: Record<StatusFilter, string> = {
   cancelled: "Cancelled",
 };
 
-export function DownloadsPage() {
+type DownloadsView = "library" | "transfers";
+const VIEW_KEY = "pawchive-downloads-view";
+
+function savedView(): DownloadsView {
+  try {
+    return sessionStorage.getItem(VIEW_KEY) === "transfers" ? "transfers" : "library";
+  } catch {
+    return "library";
+  }
+}
+
+export function DownloadsPage({
+  creator,
+}: {
+  creator?: { service: string; creatorId: string };
+} = {}) {
+  if (creator) {
+    return <CreatorLibrary service={creator.service} creatorId={creator.creatorId} />;
+  }
+  return <DownloadsHome />;
+}
+
+function DownloadsHome() {
   const queryClient = useQueryClient();
   const toast = useAppStore((state) => state.toast);
   const reportError = useAppStore((state) => state.reportError);
@@ -62,7 +86,18 @@ export function DownloadsPage() {
     (state) => state.settings.blockedCreators ?? [],
   );
   const showOfflineLibrary = useAppStore(state => state.settings.showOfflineLibrary);
-  const [offline, setOffline] = useState(() => !navigator.onLine);
+  // The Library reads local records and works offline; the older grouped
+  // offline view stays available from its button.
+  const [offline, setOffline] = useState(false);
+  const [view, setViewState] = useState<DownloadsView>(savedView);
+  const setView = (next: DownloadsView) => {
+    setViewState(next);
+    try {
+      sessionStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // The choice only lasts for this page then.
+    }
+  };
   const [creatorDownloadOpen, setCreatorDownloadOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
@@ -331,12 +366,50 @@ export function DownloadsPage() {
         </div>
       </div>
 
+      <div
+        className="mb-4 flex rounded-lg border border-line bg-base p-0.5"
+        role="tablist"
+        aria-label="Downloads view"
+      >
+        {(["library", "transfers"] as DownloadsView[]).map((value) => {
+          const badge =
+            value === "transfers" ? activeItems.length + failedItems.length : 0;
+          return (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={view === value}
+              onClick={() => setView(value)}
+              className={cn(
+                "flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition",
+                view === value ? "bg-elevated text-ink" : "text-muted",
+              )}
+            >
+              {value === "library" ? "Library" : "Transfers"}
+              {badge > 0 ? (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[9px] font-bold tabular-nums",
+                    failedItems.length > 0 ? "bg-danger/15 text-danger" : "bg-accent/15 text-accent",
+                  )}
+                >
+                  {badge}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
       <DownloadSchedules
         open={schedulesOpen}
         onClose={() => setSchedulesOpen(false)}
       />
 
-      {downloads.isLoading ? (
+      {view === "library" ? (
+        <LibraryHome />
+      ) : downloads.isLoading ? (
         <div className="flex justify-center py-12">
           <LoaderCircle className="h-6 w-6 animate-spin text-accent" />
         </div>

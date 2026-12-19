@@ -33,6 +33,23 @@ describe("hash router", () => {
     });
   });
 
+  it("parses and writes a creator inside the downloads library", () => {
+    expect(parseRoute("#/downloads")).toEqual({ name: "downloads" });
+    expect(parseRoute("#/downloads/patreon/42")).toEqual({
+      name: "downloads",
+      service: "patreon",
+      creatorId: "42",
+    });
+    expect(parseRoute("#/downloads/patreon")).toEqual({ name: "downloads" });
+    expect(
+      routeToHash({ name: "downloads", service: "fan box", creatorId: "a/b" }),
+    ).toBe("#/downloads/fan%20box/a%2Fb");
+    expect(routeToHash({ name: "downloads" })).toBe("#/downloads");
+    expect(
+      parseRoute(routeToHash({ name: "downloads", service: "patreon", creatorId: "" })),
+    ).toEqual({ name: "downloads" });
+  });
+
   it("parses playlist routes", () => {
     expect(parseRoute("#/playlist/12")).toEqual({
       name: "playlist",

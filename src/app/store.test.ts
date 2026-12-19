@@ -92,6 +92,21 @@ describe("app store", () => {
     expect(useAppStore.getState().route.name).toBe("home");
   });
 
+  it("opens a downloaded creator inside the downloads tab and goes back to the library", () => {
+    useAppStore.getState().switchTab("downloads");
+    useAppStore.getState().navigate({ name: "downloads", service: "patreon", creatorId: "42" });
+    let state = useAppStore.getState();
+    expect(state.activeTab).toBe("downloads");
+    expect(state.route).toEqual({ name: "downloads", service: "patreon", creatorId: "42" });
+    expect(state.previousRoute).toEqual({ name: "downloads" });
+    expect(window.location.hash).toBe("#/downloads/patreon/42");
+
+    useAppStore.getState().back();
+    state = useAppStore.getState();
+    expect(state.route).toEqual({ name: "downloads" });
+    expect(state.previousRoute).toBeNull();
+  });
+
   it("restores a tab through the router without resetting its stack", () => {
     useAppStore.getState().navigate({
       name: "creator",

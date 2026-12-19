@@ -122,4 +122,33 @@ describe("media thumbnail", () => {
       expect(container.querySelector("img")).toHaveAttribute("src", "http://127.0.0.1/full.jpg"),
     );
   });
+
+  it("watches the viewport for thumbnails outside the main scroll area", async () => {
+    vi.spyOn(localThumbnails, "canDownscaleImages").mockReturnValue(true);
+    vi.spyOn(localThumbnails, "localThumbnail")
+      .mockResolvedValue({ url: "blob:small", width: 3000, height: 2000 });
+    vi.spyOn(api, "localMediaUrl").mockResolvedValue("http://127.0.0.1/full.jpg");
+    const roots: Array<Element | Document | null | undefined> = [];
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void, options?: IntersectionObserverInit) {
+        roots.push(options?.root);
+        queueMicrotask(() => callback([{ isIntersecting: true }]));
+      }
+      observe() {}
+      disconnect() {}
+    });
+    const main = document.createElement("div");
+    main.id = "main-scroll";
+    document.body.appendChild(main);
+    try {
+      const { container } = render(<MediaThumbnail kind="image" localPath="/tmp/in-a-sheet.jpg" />);
+      await waitFor(() => expect(container.querySelector("img")).toHaveAttribute("src", "blob:small"));
+      // The sheet is not inside #main-scroll, so the observer must use the viewport.
+      expect(roots).toContain(null);
+      expect(roots).not.toContain(main);
+    } finally {
+      main.remove();
+      vi.unstubAllGlobals();
+    }
+  });
 });

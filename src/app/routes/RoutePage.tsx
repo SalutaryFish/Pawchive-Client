@@ -72,7 +72,14 @@ function PageContent({ route }: { route: Route }) {
         <HomePage />
       );
     case "downloads":
-      return <DownloadsPage />;
+      return route.service && route.creatorId ? (
+        <DownloadsPage
+          key={`${route.service}:${route.creatorId}`}
+          creator={{ service: route.service, creatorId: route.creatorId }}
+        />
+      ) : (
+        <DownloadsPage />
+      );
     case "settings":
       return <SettingsPage />;
     default:

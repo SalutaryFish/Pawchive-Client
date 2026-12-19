@@ -59,6 +59,16 @@ function ProviderImage({ url, preview, className }: {
 }
 
 /**
+ * The scroll container to watch for an element. Thumbnails in a sheet or
+ * dialog live outside #main-scroll, and an observer rooted there would never
+ * report them visible.
+ */
+function scrollRootFor(element: Element): Element | null {
+  const main = document.getElementById("main-scroll");
+  return main?.contains(element) ? main : null;
+}
+
+/**
  * Thumbnail for downloaded or queued media. Images and known artwork render
  * immediately; videos without artwork fall back to their first frame so a
  * local download still has a useful preview.
@@ -216,7 +226,7 @@ export const MediaThumbnail = memo(function MediaThumbnail({
           start();
         },
         {
-          root: document.getElementById("main-scroll"),
+          root: scrollRootFor(node),
           rootMargin: "400px 0px",
         },
       );
@@ -246,7 +256,7 @@ export const MediaThumbnail = memo(function MediaThumbnail({
         setVideoInView(entries.some((entry) => entry.isIntersecting));
       },
       {
-        root: document.getElementById("main-scroll"),
+        root: scrollRootFor(video),
         rootMargin: "320px 0px",
       },
     );

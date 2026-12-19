@@ -160,7 +160,9 @@ Event names and payload field names stay unchanged.
 - `#/post/:service/:creatorId/:postId`
 - `#/search` (optional query state)
 - `#/playlist/:playlistId`
-- `#/downloads`
+- `#/downloads` and `#/downloads/:service/:creatorId` (a creator inside the
+  Library; `-` stands for downloads without a creator). The creator route
+  belongs to the Downloads tab and is pushed onto its stack.
 - `#/settings`
 
 Preserve hash parsing/serialization, tab stacks, `previousRoute`, keyed post
@@ -198,6 +200,8 @@ remounts, the fixed search route key and scroll restoration.
 - `sessionStorage["pawchive-creator-sort:<service>:<creatorId>"]` — selected
   creator post sort (`newest` or `oldest`).
 - `sessionStorage["pawchive-scroll-positions"]` — per-route scroll offsets.
+- `sessionStorage["pawchive-downloads-view"]` — `library` (default) or
+  `transfers` on the Downloads page.
 
 Changing any shape requires an explicit migration.
 

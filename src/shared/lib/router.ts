@@ -54,6 +54,12 @@ export function parseRoute(hash: string): Route {
       return { name, query: params.get("q") ?? "" };
     case "creators":
       return { name, query: params.get("q") ?? "" };
+    case "downloads":
+      // A creator inside the downloads library.
+      if (parts[1] && parts[2]) {
+        return { name, service: parts[1], creatorId: parts[2] };
+      }
+      return { name };
     case "playlist": {
       const id = parts[1] ? Number(parts[1]) : NaN;
       if (!Number.isSafeInteger(id) || id < 0) return { name: "home" };
@@ -78,6 +84,10 @@ export function routeToHash(route: Route): string {
       return route.playlistId !== undefined && route.playlistId !== null
         ? `#/playlist/${route.playlistId}`
         : "#/home";
+    case "downloads":
+      return route.service && route.creatorId
+        ? `#/downloads/${encodeURIComponent(route.service)}/${encodeURIComponent(route.creatorId)}`
+        : "#/downloads";
     default:
       return `#/${route.name}`;
   }

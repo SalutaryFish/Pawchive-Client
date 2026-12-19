@@ -232,7 +232,7 @@ Frontend rules:
 - Routes and hash parsing:
   `#/home`, `#/discover`, `#/creators`, `#/creator/:service/:creatorId`,
   `#/post/:service/:creatorId/:postId`, `#/search`, `#/playlist/:id`,
-  `#/downloads`, `#/settings`.
+  `#/downloads`, `#/downloads/:service/:creatorId`, `#/settings`.
 - Tab stacks, `previousRoute`, keyed post remounts, scroll restoration and the
   mobile back/edge-swipe behavior.
 - Browser storage:
@@ -247,6 +247,7 @@ Frontend rules:
   - `sessionStorage["pawchive-creator-sort:<service>:<creatorId>"]`: selected
     creator post sort.
   - `sessionStorage["pawchive-scroll-positions"]`: scroll offsets.
+  - `sessionStorage["pawchive-downloads-view"]`: Library or Transfers tab.
 - DOM contracts: `#main-scroll`, `[data-modal-open="true"]`,
   `data-card-size`, `data-tauri-drag-region`.
 - Window events: `pawchive:save-progress`, `pawchive:seek`,

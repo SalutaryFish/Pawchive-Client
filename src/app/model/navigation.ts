@@ -18,8 +18,13 @@ function rootRoute(tab: TabName): Route {
   return { name: tab };
 }
 
+function isTabName(name: Route["name"]): name is TabName {
+  return TAB_NAMES.includes(name as TabName);
+}
+
+/** A tab's own page. A creator inside Downloads is a page within the tab. */
 function isRootTabRoute(route: Route): boolean {
-  return TAB_NAMES.includes(route.name as TabName);
+  return isTabName(route.name) && !route.service && !route.creatorId;
 }
 
 function routeEquals(left: Route, right: Route): boolean {
@@ -27,7 +32,7 @@ function routeEquals(left: Route, right: Route): boolean {
 }
 
 export function tabForRoute(route: Route, fallback: TabName): TabName {
-  if (isRootTabRoute(route)) return route.name as TabName;
+  if (isTabName(route.name)) return route.name;
   if (route.name === "playlist") return "home";
   if (
     route.name === "creator" ||

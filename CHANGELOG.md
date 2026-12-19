@@ -8,6 +8,9 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Load thumbnails of downloaded images shown in a sheet or dialog. Their
+  visibility was measured against the page's scroll area, so they never
+  loaded.
 - Keep image viewer zoom, pan and pinch smooth. Transforms are applied once
   per frame outside React, and the blurred backdrop and blurred buttons no
   longer repaint while the image moves.
@@ -29,6 +32,12 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Downloads opens to a Library grouped by creator. Each creator shows storage
+  used and a preview, then their downloads grouped by post with thumbnail
+  grids, an All media grid, filters for images, videos, audio, zips and
+  files, Play all for a post's video and audio, and deleting a whole post or
+  creator. The image viewer continues from one post into the next and shows
+  the post title. Active, failed and queued items move to the Transfers tab.
 - Open downloaded zip and cbz files. Extract them into a folder beside the
   archive and browse their images, videos and files in Pawchive, or turn on
   Extract zip files after download in Settings. Deleting the download also
